@@ -9,8 +9,12 @@ import {
   Loader2,
   AlertCircle,
   AppWindow,
-  Clock,
   RefreshCw,
+  Maximize2,
+  Minimize2,
+  X,
+  Zap,
+  CheckCircle2,
 } from "lucide-react";
 
 interface AppActivityItem {
@@ -38,7 +42,15 @@ interface LiveScreenMonitorProps {
 export function LiveScreenMonitor({ userId, userName, selectedDate }: LiveScreenMonitorProps) {
   const [streamStatus, setStreamStatus] = useState<"idle" | "connecting" | "live" | "timeout" | "error">("idle");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isExpanded, setIsExpanded] = useState(false);
+
+  // Wake / Sync Desktop App state
+  const [wakingDesktop, setWakingDesktop] = useState(false);
+  const [wakeNotice, setWakeNotice] = useState<string | null>(null);
+
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const expandedVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteStreamRef = useRef<MediaStream | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const sessionIdRef = useRef<string | null>(null);
   const pollRef = useRef<NodeJS.Timeout | null>(null);
@@ -88,6 +100,28 @@ export function LiveScreenMonitor({ userId, userName, selectedDate }: LiveScreen
     return () => clearInterval(timer);
   }, [fetchAppActivity]);
 
+  // Keep both inline and expanded <video> elements attached to remoteStreamRef
+  useEffect(() => {
+    if (remoteStreamRef.current) {
+      if (videoRef.current && videoRef.current.srcObject !== remoteStreamRef.current) {
+        videoRef.current.srcObject = remoteStreamRef.current;
+      }
+      if (isExpanded && expandedVideoRef.current && expandedVideoRef.current.srcObject !== remoteStreamRef.current) {
+        expandedVideoRef.current.srcObject = remoteStreamRef.current;
+      }
+    }
+  }, [isExpanded, streamStatus]);
+
+  // Close fullscreen popup on Escape key
+  useEffect(() => {
+    if (!isExpanded) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsExpanded(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isExpanded]);
+
   const stopStream = useCallback(async () => {
     if (pollRef.current) clearInterval(pollRef.current);
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
@@ -105,11 +139,12 @@ export function LiveScreenMonitor({ userId, userName, selectedDate }: LiveScreen
       pcRef.current = null;
     }
 
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
+    remoteStreamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+    if (expandedVideoRef.current) expandedVideoRef.current.srcObject = null;
 
     setStreamStatus("idle");
+    setIsExpanded(false);
 
     if (sid) {
       fetch("/api/telemetry/screen-signal", {
@@ -156,8 +191,10 @@ export function LiveScreenMonitor({ userId, userName, selectedDate }: LiveScreen
       pc.addTransceiver("video", { direction: "recvonly" });
 
       pc.ontrack = (evt) => {
-        if (videoRef.current && evt.streams[0]) {
-          videoRef.current.srcObject = evt.streams[0];
+        if (evt.streams[0]) {
+          remoteStreamRef.current = evt.streams[0];
+          if (videoRef.current) videoRef.current.srcObject = evt.streams[0];
+          if (expandedVideoRef.current) expandedVideoRef.current.srcObject = evt.streams[0];
           setStreamStatus("live");
           if (timeoutRef.current) clearTimeout(timeoutRef.current);
         }
@@ -205,17 +242,15 @@ export function LiveScreenMonitor({ userId, userName, selectedDate }: LiveScreen
         throw new Error(d.error || "Failed to request live screen");
       }
 
-      // Timeout after 25s if employee desktop app doesn't answer
       timeoutRef.current = setTimeout(() => {
         if (sessionIdRef.current === sessionId) {
           setStreamStatus("timeout");
           setErrorMsg(
-            "Desktop App did not respond. Make sure the employee is signed into the Nexton Desktop App on their PC."
+            "Desktop App did not respond. Click 'Sync / Wake App' to prompt the user's Nexton Desktop App."
           );
         }
       }, 25000);
 
-      // Poll for answer & employee ICE candidates
       let answerApplied = false;
       pollRef.current = setInterval(async () => {
         if (sessionIdRef.current !== sessionId) return;
@@ -254,7 +289,7 @@ export function LiveScreenMonitor({ userId, userName, selectedDate }: LiveScreen
   };
 
   const handleSaveSnapshot = () => {
-    const video = videoRef.current;
+    const video = isExpanded && expandedVideoRef.current ? expandedVideoRef.current : videoRef.current;
     if (!video || video.videoWidth === 0) return;
 
     const canvas = document.createElement("canvas");
@@ -272,6 +307,30 @@ export function LiveScreenMonitor({ userId, userName, selectedDate }: LiveScreen
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  };
+
+  const handleWakeDesktop = async () => {
+    setWakingDesktop(true);
+    setWakeNotice(null);
+    try {
+      const res = await fetch("/api/telemetry/wake-desktop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetUserId: userId }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setWakeNotice(`Sync & activation popup sent to ${userName}!`);
+        setTimeout(() => setWakeNotice(null), 5000);
+        setTimeout(fetchAppActivity, 3000);
+      } else {
+        setErrorMsg(data.error || "Failed to send activation popup");
+      }
+    } catch {
+      setErrorMsg("Network error sending activation signal");
+    } finally {
+      setWakingDesktop(false);
+    }
   };
 
   return (
@@ -308,6 +367,17 @@ export function LiveScreenMonitor({ userId, userName, selectedDate }: LiveScreen
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Sync / Wake Desktop App Button */}
+            <button
+              onClick={handleWakeDesktop}
+              disabled={wakingDesktop}
+              className="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-bold flex items-center gap-1.5 transition-all disabled:opacity-50"
+              title="Send a popup/sync prompt to user's device to activate Nexton Desktop App"
+            >
+              <Zap className={`w-3.5 h-3.5 ${wakingDesktop ? "animate-spin" : ""}`} />
+              <span>{wakingDesktop ? "Sending..." : "Sync / Wake App"}</span>
+            </button>
+
             {screenCount > 1 && (
               <select
                 value={selectedScreenIndex}
@@ -330,14 +400,24 @@ export function LiveScreenMonitor({ userId, userName, selectedDate }: LiveScreen
             )}
 
             {streamStatus === "live" && (
-              <button
-                onClick={handleSaveSnapshot}
-                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm"
-                title="Download current frame as PNG to your computer"
-              >
-                <Camera className="w-3.5 h-3.5" />
-                <span>Save Snapshot</span>
-              </button>
+              <>
+                <button
+                  onClick={handleSaveSnapshot}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm"
+                  title="Download current frame as PNG to your computer"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>Save Snapshot</span>
+                </button>
+                <button
+                  onClick={() => setIsExpanded(true)}
+                  className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold flex items-center gap-1.5 transition-all"
+                  title="Expand live screen to fullscreen popup"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                  <span>Expand</span>
+                </button>
+              </>
             )}
 
             {streamStatus === "idle" || streamStatus === "timeout" || streamStatus === "error" ? (
@@ -360,6 +440,13 @@ export function LiveScreenMonitor({ userId, userName, selectedDate }: LiveScreen
           </div>
         </div>
 
+        {wakeNotice && (
+          <div className="p-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-200 text-xs font-semibold flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>{wakeNotice}</span>
+          </div>
+        )}
+
         {errorMsg && (
           <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs font-semibold flex items-center gap-2">
             <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
@@ -368,12 +455,21 @@ export function LiveScreenMonitor({ userId, userName, selectedDate }: LiveScreen
         )}
 
         {(streamStatus === "connecting" || streamStatus === "live") && (
-          <div className="relative rounded-2xl overflow-hidden bg-black border border-slate-800 aspect-video flex items-center justify-center">
+          <div className="relative rounded-2xl overflow-hidden bg-black border border-slate-800 aspect-video flex items-center justify-center group">
             {streamStatus === "connecting" && (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-slate-300 text-xs z-10 bg-slate-950/80">
                 <Loader2 className="w-6 h-6 animate-spin text-cyan-400" />
                 <span>Connecting P2P stream to {userName}&apos;s Desktop App...</span>
               </div>
+            )}
+            {streamStatus === "live" && (
+              <button
+                onClick={() => setIsExpanded(true)}
+                className="absolute top-3 right-3 z-10 p-2 rounded-xl bg-slate-900/80 hover:bg-slate-800 text-white border border-white/15 opacity-0 group-hover:opacity-100 transition-opacity shadow-lg"
+                title="Expand Fullscreen"
+              >
+                <Maximize2 className="w-4 h-4" />
+              </button>
             )}
             <video
               ref={videoRef}
@@ -385,6 +481,88 @@ export function LiveScreenMonitor({ userId, userName, selectedDate }: LiveScreen
           </div>
         )}
       </div>
+
+      {/* Fullscreen Live Screen Popup Modal */}
+      {isExpanded && streamStatus === "live" && (
+        <div className="fixed inset-0 z-[100] bg-slate-950/95 backdrop-blur-md flex flex-col p-4 sm:p-6 animate-in fade-in">
+          {/* Top Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10 text-white">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-xl bg-cyan-500/15 text-cyan-400 border border-cyan-500/30">
+                <Monitor className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-base font-black tracking-tight">
+                    {userName} — Live Screen View
+                  </h3>
+                  <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40 animate-pulse">
+                    LIVE
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400">
+                  Press ESC or click Minimize to return to profile view
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {screenCount > 1 && (
+                <select
+                  value={selectedScreenIndex}
+                  onChange={(e) => {
+                    const nextIdx = Number(e.target.value);
+                    setSelectedScreenIndex(nextIdx);
+                    startLiveStream(nextIdx);
+                  }}
+                  className="px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 focus:outline-none"
+                >
+                  {Array.from({ length: screenCount }).map((_, idx) => (
+                    <option key={idx} value={idx}>
+                      Screen {idx + 1}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              <button
+                onClick={handleSaveSnapshot}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 transition-all"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span>Save Snapshot</span>
+              </button>
+
+              <button
+                onClick={stopStream}
+                className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5 transition-all"
+              >
+                <Square className="w-3.5 h-3.5 fill-current" />
+                <span>Stop Stream</span>
+              </button>
+
+              <button
+                onClick={() => setIsExpanded(false)}
+                className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 transition-all"
+              >
+                <Minimize2 className="w-3.5 h-3.5" />
+                <span>Minimize</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Fullscreen Video Canvas */}
+          <div className="flex-1 min-h-0 pt-4 flex items-center justify-center">
+            <video
+              ref={expandedVideoRef}
+              autoPlay
+              playsInline
+              muted
+              className="w-full h-full object-contain rounded-2xl bg-black border border-white/10"
+            />
+          </div>
+        </div>
+      )}
 
       {/* 2. Desktop Apps & Browser Tabs Used Today */}
       <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">

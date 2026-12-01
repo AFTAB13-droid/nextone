@@ -18,15 +18,26 @@
   "build": {
     "appId": "com.nexton.desktop",
     "productName": "Nexton",
+    "protocols": [
+      {
+        "name": "Nexton Desktop",
+        "schemes": [
+          "nexton"
+        ]
+      }
+    ],
     "directories": {
       "output": "dist"
     },
     "files": [
       "main.js",
       "preload.js",
-      "package.json"
+      "package.json",
+      "icon.png",
+      "icon.ico"
     ],
     "win": {
+      "icon": "icon.ico",
       "target": [
         "nsis"
       ]
@@ -35,15 +46,19 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "createStartMenuShortcut": true
+      "createStartMenuShortcut": true,
+      "installerIcon": "icon.ico",
+      "uninstallerIcon": "icon.ico"
     },
     "mac": {
+      "icon": "icon.png",
       "target": [
         "dmg"
       ],
       "category": "public.app-category.business"
     },
     "linux": {
+      "icon": "icon.png",
       "target": [
         "AppImage"
       ],

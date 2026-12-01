@@ -8,11 +8,13 @@ const {
   powerMonitor,
   Notification,
   nativeImage,
+  session,
 } = require("electron");
 const path = require("path");
 const { execFile } = require("child_process");
 
 const NEXTON_URL = process.env.NEXTON_URL || "https://nextone-rust.vercel.app";
+const NEXTON_ORIGIN = new URL(NEXTON_URL).origin;
 
 let mainWindow = null;
 let tray = null;
@@ -35,7 +37,13 @@ if (!gotTheLock) {
 }
 
 function createTrayIcon() {
-  // 16x16 indigo square PNG data URL fallback so tray never fails without external icon file
+  try {
+    const iconPath = path.join(__dirname, "icon.png");
+    const img = nativeImage.createFromPath(iconPath);
+    if (!img.isEmpty()) {
+      return img.resize({ width: 16, height: 16 });
+    }
+  } catch {}
   const base64Png =
     "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAP0lEQVQ4T2NkoBAwUqifAa+BycnpP2UamZqaMlBmgJqaGmUakJOTQ5kB586do8wAT09PygyIjY2lzABkMwApChAR5v2k/gAAAABJRU5ErkJggg==";
   return nativeImage.createFromDataURL(`data:image/png;base64,${base64Png}`);
@@ -51,6 +59,7 @@ function createWindow() {
     minHeight: 680,
     show: !startHidden,
     title: "Nexton Enterprise",
+    icon: path.join(__dirname, "icon.png"),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -200,6 +209,36 @@ function startActiveWindowPoller() {
 }
 
 app.whenReady().then(() => {
+  // Register nexton:// protocol so web browsers can wake/launch the Desktop App
+  if (process.defaultApp) {
+    if (process.argv.length >= 2) {
+      app.setAsDefaultProtocolClient("nexton", process.execPath, [path.resolve(process.argv[1])]);
+    }
+  } else {
+    app.setAsDefaultProtocolClient("nexton");
+  }
+
+  // Auto-grant media/display-capture/notifications silently for Nexton origin (eliminates Block/Allow popup)
+  session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
+    const origin = requestingOrigin || (webContents ? webContents.getURL() : "");
+    if (origin.startsWith(NEXTON_ORIGIN)) {
+      if (permission === "media" || permission === "display-capture" || permission === "notifications") {
+        return true;
+      }
+    }
+    return false;
+  });
+
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+    const url = webContents ? webContents.getURL() : "";
+    if (url.startsWith(NEXTON_ORIGIN)) {
+      if (permission === "media" || permission === "display-capture" || permission === "notifications") {
+        return callback(true);
+      }
+    }
+    return callback(false);
+  });
+
   // Auto-launch silently in system tray on Windows/Mac startup when packaged
   if (app.isPackaged) {
     app.setLoginItemSettings({

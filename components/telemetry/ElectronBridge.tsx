@@ -44,11 +44,31 @@ export function ElectronBridge({ user }: ElectronBridgeProps) {
 
     desktop.setUser({ userId: uid, name: user.name, role: user.role });
 
-    // Detect connected monitors count
+    // Detect connected monitors count & acknowledge any pending wake request
     desktop.getScreenSources?.().then((srcs) => {
       if (Array.isArray(srcs) && srcs.length > 0) {
         screenCountRef.current = srcs.length;
       }
+    }).catch(() => {});
+
+    fetch("/api/telemetry/wake-desktop", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ action: "ack" }),
+    }).catch(() => {});
+
+    // Send immediate initial desktop presence sync so Admin sees "Desktop App Connected" right away
+    fetch("/api/telemetry/app-activity", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        entries: [],
+        currentApp: { appName: "Nexton Desktop", windowTitle: "Workspace Active", isIdle: false },
+        screenCount: screenCountRef.current,
+        clientDate: getLocalDate(),
+      }),
     }).catch(() => {});
 
     // 1. Listen to OS-level active app/window ticks from Electron main process

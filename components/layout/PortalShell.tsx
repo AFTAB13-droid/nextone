@@ -7,6 +7,7 @@ import { AuthSession } from "@/lib/types";
 import OfflineScreen from "@/components/ui/OfflineScreen";
 import AmbientTracker from "@/components/telemetry/AmbientTracker";
 import ElectronBridge from "@/components/telemetry/ElectronBridge";
+import DesktopWakeBanner from "@/components/telemetry/DesktopWakeBanner";
 import PushNotificationBanner from "@/components/notifications/PushNotificationBanner";
 import InAppToastContainer from "@/components/notifications/InAppToastContainer";
 import FirstLoginWelcomeModal from "@/components/onboarding/FirstLoginWelcomeModal";
@@ -33,6 +34,7 @@ export function PortalShell({ user, title, subtitle, children }: PortalShellProp
       {/* Team Presence & Activity Tracker */}
       <AmbientTracker user={user} />
       <ElectronBridge user={user} />
+      <DesktopWakeBanner />
 
       {/* Sidebar Navigation - Fixed and Stationary */}
       <Sidebar role={user.role} user={user} />

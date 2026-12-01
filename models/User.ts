@@ -77,6 +77,10 @@ const UserSchema = new Schema(
       type: [String],
       default: [],
     },
+    desktopWakeRequestedAt: {
+      type: Date,
+      default: null,
+    },
     lastActiveAt: {
       type: Date,
       default: null,

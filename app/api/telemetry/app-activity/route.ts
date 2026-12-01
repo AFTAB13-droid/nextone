@@ -34,6 +34,10 @@ export async function POST(req: Request) {
       });
     }
 
+    if (typeof body.screenCount === "number" && body.screenCount > 0) {
+      log.screenCount = Math.min(Math.round(body.screenCount), 10);
+    }
+
     if (currentApp && currentApp.appName) {
       log.currentApp = {
         appName: String(currentApp.appName).slice(0, 100),
@@ -100,8 +104,13 @@ export async function GET(req: Request) {
     await connectToDatabase();
     const log = await AppActivityLog.findOne({ userId, date }).lean();
 
+    const lastAppPulse = log?.currentApp?.updatedAt ? new Date(log.currentApp.updatedAt).getTime() : 0;
+    const desktopAppConnected = lastAppPulse > 0 && Date.now() - lastAppPulse < 120 * 1000;
+
     return NextResponse.json({
       date,
+      desktopAppConnected,
+      screenCount: log?.screenCount || 1,
       currentApp: log?.currentApp || null,
       items: log?.items || [],
     });

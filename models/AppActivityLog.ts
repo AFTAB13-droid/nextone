@@ -13,6 +13,7 @@ export interface IAppActivityLog {
   _id?: string;
   userId: mongoose.Types.ObjectId | string;
   date: string; // YYYY-MM-DD
+  screenCount?: number;
   currentApp?: {
     appName: string;
     windowTitle: string;
@@ -48,6 +49,10 @@ const AppActivityLogSchema = new Schema<IAppActivityLog>(
       type: String,
       required: true,
       index: true,
+    },
+    screenCount: {
+      type: Number,
+      default: 1,
     },
     currentApp: {
       appName: { type: String, default: "" },

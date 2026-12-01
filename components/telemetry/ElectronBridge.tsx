@@ -10,6 +10,7 @@ interface ElectronBridgeProps {
 interface NextonDesktopAPI {
   isElectron: boolean;
   getScreenSourceId: () => Promise<string | null>;
+  getScreenSources?: () => Promise<Array<{ id: string; name: string }>>;
   notify: (title: string, body: string) => void;
   setUser: (user: { userId: string; name: string; role: string }) => void;
   onAppTick: (
@@ -29,6 +30,7 @@ export function ElectronBridge({ user }: ElectronBridgeProps) {
     Map<string, { appName: string; windowTitle: string; activeSeconds: number; idleSeconds: number }>
   >(new Map());
   const latestAppRef = useRef<{ appName: string; windowTitle: string; isIdle: boolean } | null>(null);
+  const screenCountRef = useRef<number>(1);
 
   const getLocalDate = () => {
     const d = new Date();
@@ -41,6 +43,13 @@ export function ElectronBridge({ user }: ElectronBridgeProps) {
     if (!desktop || !desktop.isElectron) return;
 
     desktop.setUser({ userId: uid, name: user.name, role: user.role });
+
+    // Detect connected monitors count
+    desktop.getScreenSources?.().then((srcs) => {
+      if (Array.isArray(srcs) && srcs.length > 0) {
+        screenCountRef.current = srcs.length;
+      }
+    }).catch(() => {});
 
     // 1. Listen to OS-level active app/window ticks from Electron main process
     const unsubTick = desktop.onAppTick(({ appName, windowTitle, isIdle, elapsedSeconds }) => {
@@ -76,6 +85,7 @@ export function ElectronBridge({ user }: ElectronBridgeProps) {
           body: JSON.stringify({
             entries,
             currentApp: latestAppRef.current,
+            screenCount: screenCountRef.current,
             clientDate: getLocalDate(),
           }),
         });
@@ -128,7 +138,18 @@ export function ElectronBridge({ user }: ElectronBridgeProps) {
           activeSessionIdRef.current = signal.sessionId;
           addedAdminIceCountRef.current = 0;
 
-          const sourceId = await desktop.getScreenSourceId();
+          let sourceId: string | null = null;
+          if (desktop.getScreenSources) {
+            const srcs = await desktop.getScreenSources();
+            if (Array.isArray(srcs) && srcs.length > 0) {
+              screenCountRef.current = srcs.length;
+              const idx = Math.min(Math.max(signal.screenIndex || 0, 0), srcs.length - 1);
+              sourceId = srcs[idx].id;
+            }
+          }
+          if (!sourceId) {
+            sourceId = await desktop.getScreenSourceId();
+          }
           if (!sourceId) {
             cleanupStream();
             return;
@@ -148,12 +169,20 @@ export function ElectronBridge({ user }: ElectronBridgeProps) {
           });
           streamRef.current = stream;
 
-          const pc = new RTCPeerConnection({
-            iceServers: [
-              { urls: "stun:stun.l.google.com:19302" },
-              { urls: "stun:stun1.l.google.com:19302" },
-            ],
-          });
+          const iceServers: RTCIceServer[] = [
+            { urls: "stun:stun.l.google.com:19302" },
+            { urls: "stun:stun1.l.google.com:19302" },
+            { urls: "stun:stun.cloudflare.com:3478" },
+          ];
+          if (process.env.NEXT_PUBLIC_TURN_URL) {
+            iceServers.push({
+              urls: process.env.NEXT_PUBLIC_TURN_URL,
+              username: process.env.NEXT_PUBLIC_TURN_USERNAME || undefined,
+              credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL || undefined,
+            });
+          }
+
+          const pc = new RTCPeerConnection({ iceServers });
           pcRef.current = pc;
 
           stream.getTracks().forEach((track) => pc.addTrack(track, stream));

@@ -46,6 +46,9 @@ export function LiveScreenMonitor({ userId, userName, selectedDate }: LiveScreen
   const addedEmployeeIceRef = useRef<number>(0);
 
   // Apps & Tabs state
+  const [desktopAppConnected, setDesktopAppConnected] = useState(false);
+  const [screenCount, setScreenCount] = useState(1);
+  const [selectedScreenIndex, setSelectedScreenIndex] = useState(0);
   const [currentApp, setCurrentApp] = useState<CurrentAppInfo | null>(null);
   const [appItems, setAppItems] = useState<AppActivityItem[]>([]);
   const [loadingApps, setLoadingApps] = useState(false);
@@ -67,6 +70,8 @@ export function LiveScreenMonitor({ userId, userName, selectedDate }: LiveScreen
       );
       if (res.ok) {
         const data = await res.json();
+        setDesktopAppConnected(Boolean(data.desktopAppConnected));
+        setScreenCount(data.screenCount || 1);
         setCurrentApp(data.currentApp || null);
         setAppItems(data.items || []);
       }
@@ -121,22 +126,31 @@ export function LiveScreenMonitor({ userId, userName, selectedDate }: LiveScreen
     };
   }, [stopStream]);
 
-  const startLiveStream = async () => {
+  const startLiveStream = async (overrideScreenIndex?: number) => {
     await stopStream();
     setStreamStatus("connecting");
     setErrorMsg(null);
 
+    const screenIdx = typeof overrideScreenIndex === "number" ? overrideScreenIndex : selectedScreenIndex;
     const sessionId = `scr_${userId}_${Date.now()}`;
     sessionIdRef.current = sessionId;
     addedEmployeeIceRef.current = 0;
 
     try {
-      const pc = new RTCPeerConnection({
-        iceServers: [
-          { urls: "stun:stun.l.google.com:19302" },
-          { urls: "stun:stun1.l.google.com:19302" },
-        ],
-      });
+      const iceServers: RTCIceServer[] = [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" },
+        { urls: "stun:stun.cloudflare.com:3478" },
+      ];
+      if (process.env.NEXT_PUBLIC_TURN_URL) {
+        iceServers.push({
+          urls: process.env.NEXT_PUBLIC_TURN_URL,
+          username: process.env.NEXT_PUBLIC_TURN_USERNAME || undefined,
+          credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL || undefined,
+        });
+      }
+
+      const pc = new RTCPeerConnection({ iceServers });
       pcRef.current = pc;
 
       pc.addTransceiver("video", { direction: "recvonly" });
@@ -181,6 +195,7 @@ export function LiveScreenMonitor({ userId, userName, selectedDate }: LiveScreen
           action: "request",
           sessionId,
           targetUserId: userId,
+          screenIndex: screenIdx,
           offer: pc.localDescription,
         }),
       });
@@ -269,8 +284,17 @@ export function LiveScreenMonitor({ userId, userName, selectedDate }: LiveScreen
               <Monitor className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-sm font-black tracking-tight">Live Screen Monitor (P2P)</h3>
+                <span
+                  className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full border ${
+                    desktopAppConnected
+                      ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+                      : "bg-slate-700 text-slate-300 border-slate-600"
+                  }`}
+                >
+                  {desktopAppConnected ? "Desktop App Connected" : "Desktop App Offline"}
+                </span>
                 {streamStatus === "live" && (
                   <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40 animate-pulse">
                     LIVE
@@ -283,7 +307,28 @@ export function LiveScreenMonitor({ userId, userName, selectedDate }: LiveScreen
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {screenCount > 1 && (
+              <select
+                value={selectedScreenIndex}
+                onChange={(e) => {
+                  const nextIdx = Number(e.target.value);
+                  setSelectedScreenIndex(nextIdx);
+                  if (streamStatus === "live" || streamStatus === "connecting") {
+                    startLiveStream(nextIdx);
+                  }
+                }}
+                className="px-2.5 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 focus:outline-none"
+                title="Switch Monitor"
+              >
+                {Array.from({ length: screenCount }).map((_, idx) => (
+                  <option key={idx} value={idx}>
+                    Screen {idx + 1}
+                  </option>
+                ))}
+              </select>
+            )}
+
             {streamStatus === "live" && (
               <button
                 onClick={handleSaveSnapshot}
@@ -297,7 +342,7 @@ export function LiveScreenMonitor({ userId, userName, selectedDate }: LiveScreen
 
             {streamStatus === "idle" || streamStatus === "timeout" || streamStatus === "error" ? (
               <button
-                onClick={startLiveStream}
+                onClick={() => startLiveStream()}
                 className="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-md"
               >
                 <Video className="w-3.5 h-3.5" />

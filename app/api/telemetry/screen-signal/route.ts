@@ -15,7 +15,7 @@ export async function POST(req: Request) {
       if (actor.role !== "admin" && actor.role !== "manager") {
         return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
       }
-      const { sessionId, targetUserId, offer } = body;
+      const { sessionId, targetUserId, offer, screenIndex } = body;
       if (!sessionId || !targetUserId || !offer) {
         return NextResponse.json({ error: "Missing sessionId, targetUserId, or offer" }, { status: 400 });
       }
@@ -31,6 +31,7 @@ export async function POST(req: Request) {
         targetUserId,
         adminId: actor.userId,
         status: "pending",
+        screenIndex: typeof screenIndex === "number" ? screenIndex : 0,
         offer: typeof offer === "string" ? offer : JSON.stringify(offer),
       });
 

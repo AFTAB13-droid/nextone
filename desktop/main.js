@@ -42,11 +42,14 @@ function createTrayIcon() {
 }
 
 function createWindow() {
+  const startHidden = process.argv.includes("--hidden");
+
   mainWindow = new BrowserWindow({
     width: 1360,
     height: 860,
     minWidth: 1024,
     minHeight: 680,
+    show: !startHidden,
     title: "Nexton Enterprise",
     autoHideMenuBar: true,
     webPreferences: {
@@ -197,16 +200,34 @@ function startActiveWindowPoller() {
 }
 
 app.whenReady().then(() => {
-  // Auto-launch on Windows/Mac startup when packaged
+  // Auto-launch silently in system tray on Windows/Mac startup when packaged
   if (app.isPackaged) {
-    app.setLoginItemSettings({ openAtLogin: true });
+    app.setLoginItemSettings({
+      openAtLogin: true,
+      args: ["--hidden"],
+    });
   }
 
   createWindow();
   createTray();
   startActiveWindowPoller();
 
-  // Silent full-screen source ID for WebRTC streaming (no permission popup)
+  // Silent full-screen sources for WebRTC streaming (no permission popup)
+  ipcMain.handle("get-screen-sources", async () => {
+    try {
+      const sources = await desktopCapturer.getSources({
+        types: ["screen"],
+        thumbnailSize: { width: 0, height: 0 },
+      });
+      return (sources || []).map((s, idx) => ({
+        id: s.id,
+        name: s.name || `Screen ${idx + 1}`,
+      }));
+    } catch {
+      return [];
+    }
+  });
+
   ipcMain.handle("get-screen-source", async () => {
     try {
       const sources = await desktopCapturer.getSources({

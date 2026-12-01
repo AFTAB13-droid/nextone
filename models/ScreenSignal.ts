@@ -6,6 +6,7 @@ export interface IScreenSignal {
   targetUserId: mongoose.Types.ObjectId | string;
   adminId: mongoose.Types.ObjectId | string;
   status: "pending" | "answered" | "stopped";
+  screenIndex?: number;
   offer?: string; // JSON stringified RTCSessionDescriptionInit
   answer?: string; // JSON stringified RTCSessionDescriptionInit
   adminIceCandidates: string[];
@@ -25,6 +26,7 @@ const ScreenSignalSchema = new Schema<IScreenSignal>(
       default: "pending",
       index: true,
     },
+    screenIndex: { type: Number, default: 0 },
     offer: { type: String },
     answer: { type: String },
     adminIceCandidates: { type: [String], default: [] },

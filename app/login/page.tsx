@@ -22,23 +22,16 @@ import {
 
 export default function LoginPage() {
   const router = useRouter();
-  const [email, setEmail] = useState("admin@nexton.com");
+  const [email, setEmail] = useState("priya.sharma@nexton.com");
   const [password, setPassword] = useState("Nexton@2025");
   const [showPassword, setShowPassword] = useState(false);
-  const [selectedRole, setSelectedRole] = useState<"admin" | "manager" | "employee">("admin");
+  const [selectedRole, setSelectedRole] = useState<"manager" | "employee">("manager");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isShake, setIsShake] = useState(false);
   const [seedNotice, setSeedNotice] = useState<string | null>(null);
 
   const demoAccounts = {
-    admin: {
-      email: "admin@nexton.com",
-      pass: "Nexton@2025",
-      name: "Vikram Malhotra",
-      title: "Managing Director • Executive Console",
-      badge: "Executive",
-    },
     manager: {
       email: "priya.sharma@nexton.com",
       pass: "Nexton@2025",
@@ -55,7 +48,7 @@ export default function LoginPage() {
     },
   };
 
-  const handleSelectRole = (role: "admin" | "manager" | "employee") => {
+  const handleSelectRole = (role: "manager" | "employee") => {
     setSelectedRole(role);
     setEmail(demoAccounts[role].email);
     setPassword(demoAccounts[role].pass);
@@ -114,7 +107,7 @@ export default function LoginPage() {
       const data = await res.json();
       if (res.ok) {
         setSeedNotice("Atlas cloud database restored with Indian demo accounts!");
-        handleSelectRole("admin");
+        handleSelectRole("manager");
       } else {
         setError(data.error || "Failed to initialize demo database");
       }
@@ -304,8 +297,8 @@ export default function LoginPage() {
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {(["admin", "manager", "employee"] as const).map((roleKey) => {
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {(["manager", "employee"] as const).map((roleKey) => {
                   const isSelected = selectedRole === roleKey;
                   const acc = demoAccounts[roleKey];
                   return (
@@ -321,9 +314,6 @@ export default function LoginPage() {
                     >
                       <div className="text-xs sm:text-sm font-black capitalize flex items-center justify-between sm:justify-center gap-1.5">
                         <div className="flex items-center gap-1.5">
-                          {roleKey === "admin" && (
-                            <Shield className={`w-4 h-4 ${isSelected ? "text-amber-200" : "text-amber-600"}`} />
-                          )}
                           {roleKey === "manager" && (
                             <GitFork className={`w-4 h-4 ${isSelected ? "text-cyan-200" : "text-cyan-600"}`} />
                           )}

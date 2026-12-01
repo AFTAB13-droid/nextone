@@ -16,6 +16,11 @@ const { execFile } = require("child_process");
 const NEXTON_URL = process.env.NEXTON_URL || "https://nextone-rust.vercel.app";
 const NEXTON_ORIGIN = new URL(NEXTON_URL).origin;
 
+// Ensure Windows taskbar & notifications group under Nexton's AppUserModelID instead of Electron's default
+if (process.platform === "win32") {
+  app.setAppUserModelId("com.nexton.desktop");
+}
+
 let mainWindow = null;
 let tray = null;
 let isQuitting = false;
@@ -51,6 +56,10 @@ function createTrayIcon() {
 
 function createWindow() {
   const startHidden = process.argv.includes("--hidden");
+  const windowIconPath = path.join(
+    __dirname,
+    process.platform === "win32" ? "icon.ico" : "icon.png"
+  );
 
   mainWindow = new BrowserWindow({
     width: 1360,
@@ -59,7 +68,7 @@ function createWindow() {
     minHeight: 680,
     show: !startHidden,
     title: "Nexton Enterprise",
-    icon: path.join(__dirname, "icon.png"),
+    icon: windowIconPath,
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),

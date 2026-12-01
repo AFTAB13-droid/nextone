@@ -10,6 +10,8 @@ export function PushNotificationBanner() {
 
   useEffect(() => {
     if (typeof window === "undefined" || !("Notification" in window)) return;
+    // Electron Desktop App uses native Windows/macOS notifications directly (FCM Web Push is browser-only)
+    if ((window as any).nextonDesktop?.isElectron) return;
 
     if (Notification.permission === "default") {
       const dismissed = sessionStorage.getItem("nextone_dismiss_push_banner");

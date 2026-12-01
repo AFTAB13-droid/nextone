@@ -24,6 +24,8 @@ export function ElectronBridge({ user }: ElectronBridgeProps) {
   const streamRef = useRef<MediaStream | null>(null);
   const activeSessionIdRef = useRef<string | null>(null);
   const addedAdminIceCountRef = useRef<number>(0);
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
+  const notifInitializedRef = useRef<boolean>(false);
 
   // App/Tab buffer & OS-wide active/idle second accumulators
   const appBufferRef = useRef<
@@ -335,10 +337,50 @@ export function ElectronBridge({ user }: ElectronBridgeProps) {
 
     const signalTimer = setInterval(pollScreenSignal, 4000);
 
+    // 3. Native Desktop Notifications Poller (replaces browser FCM inside Electron)
+    const pollNotifications = async () => {
+      try {
+        const res = await fetch("/api/notifications?limit=8", { credentials: "include" });
+        if (!res.ok) return;
+        const data = await res.json();
+        const list: Array<{ _id: string; title: string; message: string; link?: string; type?: string; isRead: boolean }> =
+          data.notifications || [];
+
+        if (!notifInitializedRef.current) {
+          list.forEach((n) => seenNotifIdsRef.current.add(n._id));
+          notifInitializedRef.current = true;
+          return;
+        }
+
+        let hasNew = false;
+        for (const n of list) {
+          if (!n.isRead && !seenNotifIdsRef.current.has(n._id)) {
+            seenNotifIdsRef.current.add(n._id);
+            hasNew = true;
+            desktop.notify(n.title || "Nexton Alert", n.message || "");
+            window.dispatchEvent(
+              new CustomEvent("nextone-inapp-alert", {
+                detail: { title: n.title, body: n.message, link: n.link, type: n.type || "general" },
+              })
+            );
+          }
+        }
+        if (hasNew) {
+          window.dispatchEvent(new Event("notifications-updated"));
+        }
+      } catch {
+        // Silent background poll
+      }
+    };
+
+    pollNotifications();
+    const notifTimer = setInterval(pollNotifications, 10000);
+
     return () => {
       unsubTick();
       clearInterval(appFlushTimer);
       clearInterval(signalTimer);
+      clearInterval(notifTimer);
       flushAppActivity();
       cleanupStream();
     };

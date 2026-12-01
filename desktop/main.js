@@ -290,7 +290,19 @@ app.whenReady().then(() => {
 
   ipcMain.on("show-notification", (_event, { title, body }) => {
     if (Notification.isSupported()) {
-      new Notification({ title: title || "Nexton", body: body || "" }).show();
+      const notif = new Notification({
+        title: title || "Nexton",
+        body: body || "",
+        icon: path.join(__dirname, "icon.png"),
+      });
+      notif.on("click", () => {
+        if (mainWindow) {
+          if (mainWindow.isMinimized()) mainWindow.restore();
+          mainWindow.show();
+          mainWindow.focus();
+        }
+      });
+      notif.show();
     }
   });
 

@@ -26,6 +26,7 @@ import {
   Smartphone,
   Laptop,
 } from "lucide-react";
+import LiveScreenMonitor from "@/components/telemetry/LiveScreenMonitor";
 
 interface UserTelemetryTabProps {
   user: IUser;
@@ -646,6 +647,13 @@ export function UserTelemetryTab({ user }: UserTelemetryTabProps) {
             </div>
           </div>
         )}
+
+      {/* 4C. Live Screen Monitor (P2P) & Desktop Apps / Tabs Used */}
+      <LiveScreenMonitor
+        userId={user._id}
+        userName={user.name}
+        selectedDate={selectedDayForTimeline?.date || getLocalDateString()}
+      />
 
       {/* 5. Day-by-Day Itemized Attendance Log Table */}
       <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">

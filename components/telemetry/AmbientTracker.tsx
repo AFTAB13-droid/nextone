@@ -159,6 +159,8 @@ export function AmbientTracker({ user }: AmbientTrackerProps) {
 
   useEffect(() => {
     if (!uid) return;
+    // When running inside Nexton Desktop App (Electron), ElectronBridge handles OS-wide PC active/idle tracking
+    if (typeof window !== "undefined" && (window as any).nextonDesktop?.isElectron) return;
 
     lastTickRef.current = Date.now();
     lastInputRef.current = Date.now();

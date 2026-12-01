@@ -25,11 +25,13 @@ export function ElectronBridge({ user }: ElectronBridgeProps) {
   const activeSessionIdRef = useRef<string | null>(null);
   const addedAdminIceCountRef = useRef<number>(0);
 
-  // App/Tab buffer
+  // App/Tab buffer & OS-wide active/idle second accumulators
   const appBufferRef = useRef<
     Map<string, { appName: string; windowTitle: string; activeSeconds: number; idleSeconds: number }>
   >(new Map());
   const latestAppRef = useRef<{ appName: string; windowTitle: string; isIdle: boolean } | null>(null);
+  const osActiveAccRef = useRef<number>(0);
+  const osIdleAccRef = useRef<number>(0);
   const screenCountRef = useRef<number>(1);
 
   const getLocalDate = () => {
@@ -58,7 +60,24 @@ export function ElectronBridge({ user }: ElectronBridgeProps) {
       body: JSON.stringify({ action: "ack" }),
     }).catch(() => {});
 
-    // Send immediate initial desktop presence sync so Admin sees "Desktop App Connected" right away
+    // Send immediate initial desktop presence + heartbeat so 24h chronograph & active time start immediately
+    fetch("/api/telemetry/heartbeat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        userId: uid,
+        state: "active",
+        activeDelta: 5,
+        idleDelta: 0,
+        backgroundDelta: 0,
+        currentPath: "Desktop App",
+        clientDate: getLocalDate(),
+        clientHour: new Date().getHours(),
+        deviceInfo: { os: "Windows Desktop", browser: "Nexton App" },
+      }),
+    }).catch(() => {});
+
     fetch("/api/telemetry/app-activity", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -76,7 +95,14 @@ export function ElectronBridge({ user }: ElectronBridgeProps) {
       const cleanApp = appName || "Desktop";
       const cleanTitle = windowTitle || cleanApp;
       const key = `${cleanApp}::${cleanTitle}`;
+      const sec = elapsedSeconds || 5;
       latestAppRef.current = { appName: cleanApp, windowTitle: cleanTitle, isIdle };
+
+      if (isIdle) {
+        osIdleAccRef.current += sec;
+      } else {
+        osActiveAccRef.current += sec;
+      }
 
       const existing = appBufferRef.current.get(key) || {
         appName: cleanApp,
@@ -85,17 +111,49 @@ export function ElectronBridge({ user }: ElectronBridgeProps) {
         idleSeconds: 0,
       };
       if (isIdle) {
-        existing.idleSeconds += elapsedSeconds || 5;
+        existing.idleSeconds += sec;
       } else {
-        existing.activeSeconds += elapsedSeconds || 5;
+        existing.activeSeconds += sec;
       }
       appBufferRef.current.set(key, existing);
     });
 
     const flushAppActivity = async () => {
       const entries = Array.from(appBufferRef.current.values());
-      if (entries.length === 0 && !latestAppRef.current) return;
+      const activeDelta = osActiveAccRef.current;
+      const idleDelta = osIdleAccRef.current;
+
+      if (entries.length === 0 && !latestAppRef.current && activeDelta === 0 && idleDelta === 0) return;
+
       appBufferRef.current.clear();
+      osActiveAccRef.current = 0;
+      osIdleAccRef.current = 0;
+
+      // Flush OS-wide PC active/idle time to UserDailyTelemetry
+      if (activeDelta > 0 || idleDelta > 0) {
+        fetch("/api/telemetry/heartbeat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          keepalive: true,
+          body: JSON.stringify({
+            userId: uid,
+            state: activeDelta > 0 ? "active" : "idle",
+            activeDelta,
+            idleDelta,
+            backgroundDelta: 0,
+            currentPath: latestAppRef.current
+              ? `${latestAppRef.current.appName}: ${latestAppRef.current.windowTitle}`.slice(0, 120)
+              : "Desktop App",
+            clientDate: getLocalDate(),
+            clientHour: new Date().getHours(),
+            deviceInfo: { os: "Windows Desktop", browser: "Nexton App" },
+          }),
+        }).catch(() => {
+          osActiveAccRef.current += activeDelta;
+          osIdleAccRef.current += idleDelta;
+        });
+      }
 
       try {
         await fetch("/api/telemetry/app-activity", {

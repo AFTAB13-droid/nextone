@@ -113,8 +113,6 @@ export class TelemetryService {
     const updateOps: Record<string, unknown> = {
       $setOnInsert: {
         firstSeenAt: now,
-        hourlyBlocks: {},
-        pathBreakdown: {},
       },
       $set: setQuery,
     };

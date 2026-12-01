@@ -124,6 +124,14 @@ export function UserTelemetryTab({ user }: UserTelemetryTabProps) {
           if (data) {
             setSummary(data.summary);
             setLogs(data.logs || []);
+            if (data.user) setUserData(data.user);
+            if (data.logs && data.logs.length > 0) {
+              setSelectedDayForTimeline((prev) => {
+                if (!prev) return data.logs[0];
+                const updated = data.logs.find((l: IUserDailyTelemetry) => l.date === prev.date);
+                return updated || data.logs[0];
+              });
+            }
           }
         })
         .catch(() => {});
@@ -546,11 +554,28 @@ export function UserTelemetryTab({ user }: UserTelemetryTabProps) {
               <span className="text-[10px] font-black uppercase tracking-wider text-indigo-400">
                 24-Hour Day Chronograph
               </span>
-              <h4 className="text-sm font-bold text-white flex items-center gap-2">
+              <h4 className="text-sm font-bold text-white flex flex-wrap items-center gap-2">
                 <span>Timeline for {selectedDayForTimeline.date}</span>
                 <span className="text-xs text-slate-400 font-normal">
                   (Started: {formatClockTime(selectedDayForTimeline.firstSeenAt)} • Ended: {formatClockTime(selectedDayForTimeline.lastSeenAt)})
                 </span>
+                {selectedDayForTimeline.firstSeenAt && selectedDayForTimeline.lastSeenAt && (
+                  <span className="text-[11px] font-bold text-cyan-300 bg-cyan-500/10 border border-cyan-500/20 px-2.5 py-0.5 rounded-full">
+                    PC On:{" "}
+                    {formatSeconds(
+                      Math.max(
+                        Math.round(
+                          (new Date(selectedDayForTimeline.lastSeenAt).getTime() -
+                            new Date(selectedDayForTimeline.firstSeenAt).getTime()) /
+                            1000
+                        ),
+                        (selectedDayForTimeline.activeSeconds || 0) +
+                          (selectedDayForTimeline.idleSeconds || 0) +
+                          (selectedDayForTimeline.backgroundSeconds || 0)
+                      )
+                    )}
+                  </span>
+                )}
               </h4>
             </div>
 

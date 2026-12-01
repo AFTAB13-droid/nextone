@@ -72,13 +72,22 @@ function createWindow() {
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
+      partition: "persist:nexton",
       contextIsolation: true,
       nodeIntegration: false,
-      backgroundThrottling: false, // Keep WebRTC & telemetry alive when minimized
+      backgroundThrottling: false, // Keep WebRTC, notifications & telemetry alive when hidden/minimized
     },
   });
 
   mainWindow.loadURL(NEXTON_URL);
+
+  // If launched hidden on boot and user is not logged in yet, show login window once
+  mainWindow.webContents.on("did-finish-load", () => {
+    const url = mainWindow.webContents.getURL();
+    if (startHidden && url.includes("/login") && !mainWindow.isVisible()) {
+      mainWindow.show();
+    }
+  });
 
   // Minimize to tray instead of closing completely
   mainWindow.on("close", (event) => {
@@ -105,14 +114,26 @@ function createTray() {
       label: "Status: Connected",
       enabled: false,
     },
-    { type: "separator" },
     {
-      label: "Quit Nexton",
+      label: "Refresh Sync",
       click: () => {
-        isQuitting = true;
-        app.quit();
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.reload();
+        }
       },
     },
+    ...(app.isPackaged
+      ? []
+      : [
+          { type: "separator" },
+          {
+            label: "Quit Nexton",
+            click: () => {
+              isQuitting = true;
+              app.quit();
+            },
+          },
+        ]),
   ]);
 
   tray.setToolTip("Nexton Enterprise");
@@ -228,7 +249,8 @@ app.whenReady().then(() => {
   }
 
   // Auto-grant media/display-capture/notifications silently for Nexton origin (eliminates Block/Allow popup)
-  session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
+  const nextonSession = session.fromPartition("persist:nexton");
+  nextonSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
     const origin = requestingOrigin || (webContents ? webContents.getURL() : "");
     if (origin.startsWith(NEXTON_ORIGIN)) {
       if (permission === "media" || permission === "display-capture" || permission === "notifications") {
@@ -238,7 +260,7 @@ app.whenReady().then(() => {
     return false;
   });
 
-  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+  nextonSession.setPermissionRequestHandler((webContents, permission, callback) => {
     const url = webContents ? webContents.getURL() : "";
     if (url.startsWith(NEXTON_ORIGIN)) {
       if (permission === "media" || permission === "display-capture" || permission === "notifications") {

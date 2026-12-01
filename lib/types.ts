@@ -43,6 +43,14 @@ export interface IUserDailyTelemetry {
   };
   dayStatus: "full_day" | "half_day" | "short_day" | "overtime" | "active";
   hourlyBlocks?: { [hour: string]: number }; // hour 0..23 -> active seconds
+  pathBreakdown?: {
+    [key: string]: {
+      path: string;
+      activeSeconds: number;
+      idleSeconds: number;
+      lastVisitedAt?: string | Date;
+    };
+  };
   createdAt?: string | Date;
   updatedAt?: string | Date;
 }
@@ -50,6 +58,7 @@ export interface IUserDailyTelemetry {
 export interface ITelemetrySummary {
   totalActiveSeconds: number;
   totalIdleSeconds: number;
+  totalBackgroundSeconds?: number;
   totalDaysWorked: number;
   avgDailyActiveSeconds: number;
   productivityScore: number;

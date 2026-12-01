@@ -4,10 +4,14 @@ import User from "@/models/User";
 import { IUserDailyTelemetry, ITelemetrySummary } from "@/lib/types";
 
 export interface HeartbeatPayload {
-  state: "active" | "idle" | "background";
+  state?: "active" | "idle" | "background";
   durationSeconds?: number;
+  activeDelta?: number;
+  idleDelta?: number;
+  backgroundDelta?: number;
   currentPath?: string;
   clientDate?: string;
+  clientHour?: number;
   deviceInfo?: {
     os?: string;
     browser?: string;
@@ -25,46 +29,103 @@ export class TelemetryService {
 
     const now = new Date();
     // Use client's local date if valid YYYY-MM-DD, otherwise fallback to UTC
-    const dateStr = (payload.clientDate && /^\d{4}-\d{2}-\d{2}$/.test(payload.clientDate))
-      ? payload.clientDate
-      : now.toISOString().slice(0, 10);
-    const currentHour = now.getHours().toString();
-    const delta = Math.min(Math.max(payload.durationSeconds || 60, 5), 180);
+    const dateStr =
+      payload.clientDate && /^\d{4}-\d{2}-\d{2}$/.test(payload.clientDate)
+        ? payload.clientDate
+        : now.toISOString().slice(0, 10);
 
-    const incQuery: any = {};
-    const setQuery: any = {
+    // Use client's local hour (0-23) if valid, otherwise server hour
+    const currentHour =
+      typeof payload.clientHour === "number" &&
+      Number.isInteger(payload.clientHour) &&
+      payload.clientHour >= 0 &&
+      payload.clientHour <= 23
+        ? payload.clientHour.toString()
+        : now.getHours().toString();
+
+    let activeDelta = 0;
+    let idleDelta = 0;
+    let backgroundDelta = 0;
+
+    if (
+      typeof payload.activeDelta === "number" ||
+      typeof payload.idleDelta === "number" ||
+      typeof payload.backgroundDelta === "number"
+    ) {
+      activeDelta = Math.min(Math.max(Math.round(payload.activeDelta || 0), 0), 600);
+      idleDelta = Math.min(Math.max(Math.round(payload.idleDelta || 0), 0), 600);
+      backgroundDelta = Math.min(Math.max(Math.round(payload.backgroundDelta || 0), 0), 600);
+    } else {
+      // Legacy fallback
+      const delta = Math.min(Math.max(Math.round(payload.durationSeconds || 60), 1), 600);
+      if (payload.state === "idle") {
+        idleDelta = delta;
+      } else if (payload.state === "background") {
+        backgroundDelta = delta;
+      } else {
+        activeDelta = delta;
+      }
+    }
+
+    const totalDelta = activeDelta + idleDelta + backgroundDelta;
+    const incQuery: Record<string, number> = {};
+    const setQuery: Record<string, unknown> = {
       lastSeenAt: now,
     };
 
     if (payload.deviceInfo) {
       if (payload.deviceInfo.os) setQuery["deviceInfo.os"] = payload.deviceInfo.os;
       if (payload.deviceInfo.browser) setQuery["deviceInfo.browser"] = payload.deviceInfo.browser;
-      if (payload.deviceInfo.screenResolution) setQuery["deviceInfo.screenResolution"] = payload.deviceInfo.screenResolution;
+      if (payload.deviceInfo.screenResolution) {
+        setQuery["deviceInfo.screenResolution"] = payload.deviceInfo.screenResolution;
+      }
       if (payload.deviceInfo.ip) setQuery["deviceInfo.ip"] = payload.deviceInfo.ip;
     }
 
-    if (payload.state === "active") {
-      incQuery.activeSeconds = delta;
-      incQuery.totalSeconds = delta;
-      incQuery[`hourlyBlocks.${currentHour}`] = delta;
-    } else if (payload.state === "idle") {
-      incQuery.idleSeconds = delta;
-      incQuery.totalSeconds = delta;
-    } else {
-      incQuery.backgroundSeconds = delta;
+    if (activeDelta > 0) {
+      incQuery.activeSeconds = activeDelta;
+      incQuery[`hourlyBlocks.${currentHour}`] = activeDelta;
+    }
+    if (idleDelta > 0) {
+      incQuery.idleSeconds = idleDelta;
+    }
+    if (backgroundDelta > 0) {
+      incQuery.backgroundSeconds = backgroundDelta;
+    }
+    if (totalDelta > 0) {
+      incQuery.totalSeconds = totalDelta;
+    }
+
+    // Per-page/tab breakdown inside Nexton
+    if (payload.currentPath && (activeDelta > 0 || idleDelta > 0)) {
+      const cleanPath = payload.currentPath.split("?")[0] || "/";
+      const safeKey = cleanPath.replace(/[^a-zA-Z0-9_-]/g, "_");
+      if (activeDelta > 0) {
+        incQuery[`pathBreakdown.${safeKey}.activeSeconds`] = activeDelta;
+      }
+      if (idleDelta > 0) {
+        incQuery[`pathBreakdown.${safeKey}.idleSeconds`] = idleDelta;
+      }
+      setQuery[`pathBreakdown.${safeKey}.path`] = cleanPath;
+      setQuery[`pathBreakdown.${safeKey}.lastVisitedAt`] = now;
+    }
+
+    const updateOps: Record<string, unknown> = {
+      $setOnInsert: {
+        firstSeenAt: now,
+        hourlyBlocks: {},
+        pathBreakdown: {},
+      },
+      $set: setQuery,
+    };
+    if (Object.keys(incQuery).length > 0) {
+      updateOps.$inc = incQuery;
     }
 
     // 1. Upsert today's telemetry record
     const telemetry = await UserDailyTelemetry.findOneAndUpdate(
       { userId, date: dateStr },
-      {
-        $setOnInsert: {
-          firstSeenAt: now,
-          hourlyBlocks: {},
-        },
-        $set: setQuery,
-        $inc: incQuery,
-      },
+      updateOps,
       { upsert: true, new: true }
     );
 
@@ -72,16 +133,12 @@ export class TelemetryService {
     let calculatedStatus = "active";
     const totalActive = telemetry.activeSeconds || 0;
     if (totalActive >= 30600) {
-      // > 8.5 hours
       calculatedStatus = "overtime";
     } else if (totalActive >= 25200) {
-      // 7-8.5 hours
       calculatedStatus = "full_day";
     } else if (totalActive >= 14400) {
-      // 4-7 hours
       calculatedStatus = "half_day";
     } else if (totalActive >= 7200) {
-      // 2-4 hours
       calculatedStatus = "short_day";
     }
 
@@ -91,7 +148,10 @@ export class TelemetryService {
     }
 
     // 3. Update User live presence in User collection
-    const liveStatus = payload.state === "background" ? "idle" : payload.state;
+    const inferredState =
+      payload.state ||
+      (activeDelta > 0 ? "active" : idleDelta > 0 ? "idle" : "background");
+    const liveStatus = inferredState === "background" ? "idle" : inferredState;
     const deviceString = `${payload.deviceInfo?.os || ""} • ${payload.deviceInfo?.browser || ""}`.trim();
 
     await User.findByIdAndUpdate(userId, {
@@ -126,44 +186,62 @@ export class TelemetryService {
     userId: string,
     range: string = "this_month",
     customStart?: string,
-    customEnd?: string
+    customEnd?: string,
+    clientDate?: string
   ) {
     await connectToDatabase();
 
-    const user = await User.findById(userId).select("name email role department designation currentStatus lastActiveAt currentPath currentDevice fcmTokens");
+    const user = await User.findById(userId).select(
+      "name email role department designation currentStatus lastActiveAt currentPath currentDevice fcmTokens"
+    );
     if (!user) {
       throw new Error("User not found");
     }
 
     const now = new Date();
+    const todayLocalStr =
+      clientDate && /^\d{4}-\d{2}-\d{2}$/.test(clientDate)
+        ? clientDate
+        : now.toISOString().slice(0, 10);
+
+    const [yNum, mNum, dNum] = todayLocalStr.split("-").map(Number);
+    const localAnchor = new Date(yNum, mNum - 1, dNum);
+
+    const fmtDate = (dt: Date) => {
+      const yy = dt.getFullYear();
+      const mm = String(dt.getMonth() + 1).padStart(2, "0");
+      const dd = String(dt.getDate()).padStart(2, "0");
+      return `${yy}-${mm}-${dd}`;
+    };
+
     let startDateStr = "";
-    let endDateStr = now.toISOString().slice(0, 10);
+    let endDateStr = todayLocalStr;
 
     if (range === "today") {
       startDateStr = endDateStr;
     } else if (range === "yesterday") {
-      const y = new Date();
+      const y = new Date(localAnchor);
       y.setDate(y.getDate() - 1);
-      startDateStr = y.toISOString().slice(0, 10);
+      startDateStr = fmtDate(y);
       endDateStr = startDateStr;
     } else if (range === "this_week") {
-      const d = new Date();
+      const d = new Date(localAnchor);
       const day = d.getDay();
-      const diff = d.getDate() - day + (day === 0 ? -6 : 1); // Monday
+      const diff = d.getDate() - day + (day === 0 ? -6 : 1);
       const monday = new Date(d.setDate(diff));
-      startDateStr = monday.toISOString().slice(0, 10);
+      startDateStr = fmtDate(monday);
     } else if (range === "last_month") {
-      const firstDayPrevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-      const lastDayPrevMonth = new Date(now.getFullYear(), now.getMonth(), 0);
-      startDateStr = firstDayPrevMonth.toISOString().slice(0, 10);
-      endDateStr = lastDayPrevMonth.toISOString().slice(0, 10);
+      const firstDayPrevMonth = new Date(yNum, mNum - 2, 1);
+      const lastDayPrevMonth = new Date(yNum, mNum - 1, 0);
+      startDateStr = fmtDate(firstDayPrevMonth);
+      endDateStr = fmtDate(lastDayPrevMonth);
     } else if (range === "custom" && customStart && customEnd) {
       startDateStr = customStart;
       endDateStr = customEnd;
     } else {
-      // Default: this_month (First day of current month to today)
-      const firstDayThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-      startDateStr = firstDayThisMonth.toISOString().slice(0, 10);
+      // Default: this_month
+      const firstDayThisMonth = new Date(yNum, mNum - 1, 1);
+      startDateStr = fmtDate(firstDayThisMonth);
     }
 
     // Query daily records in date range
@@ -182,8 +260,7 @@ export class TelemetryService {
       totalActiveSec += log.activeSeconds || 0;
       totalIdleSec += log.idleSeconds || 0;
       totalBackgroundSec += log.backgroundSeconds || 0;
-      if ((log.activeSeconds || 0) > 300) {
-        // Counted as a worked day if active for more than 5 minutes
+      if ((log.activeSeconds || 0) >= 60) {
         totalWorkedDays += 1;
       }
     }
@@ -209,6 +286,7 @@ export class TelemetryService {
     const summary: ITelemetrySummary = {
       totalActiveSeconds: totalActiveSec,
       totalIdleSeconds: totalIdleSec,
+      totalBackgroundSeconds: totalBackgroundSec,
       totalDaysWorked: totalWorkedDays,
       avgDailyActiveSeconds: avgDailyActive,
       productivityScore,

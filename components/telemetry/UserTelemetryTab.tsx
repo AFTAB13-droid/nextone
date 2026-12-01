@@ -52,10 +52,18 @@ export function UserTelemetryTab({ user }: UserTelemetryTabProps) {
   const [testingPush, setTestingPush] = useState(false);
   const [pushResult, setPushResult] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
+  const getLocalDateString = () => {
+    const d = new Date();
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  };
+
   const fetchTelemetry = useCallback(async () => {
     setLoading(true);
     try {
-      let url = `/api/telemetry/user/${user._id}?range=${range}`;
+      let url = `/api/telemetry/user/${user._id}?range=${range}&clientDate=${getLocalDateString()}`;
       if (range === "custom" && customStart && customEnd) {
         url += `&startDate=${customStart}&endDate=${customEnd}`;
       }
@@ -105,7 +113,7 @@ export function UserTelemetryTab({ user }: UserTelemetryTabProps) {
 
     // Auto-sync live presence and telemetry every 8 seconds
     const interval = setInterval(() => {
-      let url = `/api/telemetry/user/${user._id}?range=${range}`;
+      let url = `/api/telemetry/user/${user._id}?range=${range}&clientDate=${getLocalDateString()}`;
       if (range === "custom" && customStart && customEnd) {
         url += `&startDate=${customStart}&endDate=${customEnd}`;
       }
@@ -125,9 +133,10 @@ export function UserTelemetryTab({ user }: UserTelemetryTabProps) {
 
   // Helpers
   const formatSeconds = (sec: number = 0): string => {
+    if (sec <= 0) return "0m";
+    if (sec < 60) return `${sec}s`;
     const h = Math.floor(sec / 3600);
     const m = Math.floor((sec % 3600) / 60);
-    if (h === 0 && m === 0) return "0m";
     if (h === 0) return `${m}m`;
     return `${h}h ${m}m`;
   };
@@ -503,7 +512,9 @@ export function UserTelemetryTab({ user }: UserTelemetryTabProps) {
             {formatSeconds(summary?.totalIdleSeconds || 0)}
           </p>
           <p className="text-[11px] text-slate-500 font-medium mt-1">
-            Screen on, no input &gt; 3 mins
+            {(summary?.totalBackgroundSeconds || 0) > 0
+              ? `Idle • Other tabs: ${formatSeconds(summary?.totalBackgroundSeconds || 0)}`
+              : "Screen on, no input > 3 mins"}
           </p>
         </div>
 
@@ -553,25 +564,26 @@ export function UserTelemetryTab({ user }: UserTelemetryTabProps) {
           </div>
 
           {/* 24 Hourly Slots */}
-          <div className="grid grid-cols-12 sm:grid-cols-24 gap-1 pt-2">
+          <div className="grid grid-cols-12 gap-1.5 pt-2">
             {Array.from({ length: 24 }).map((_, hour) => {
               const hourKey = hour.toString();
               const hourSeconds = (selectedDayForTimeline.hourlyBlocks as any)?.[hourKey] || 0;
-              const pct = Math.min(Math.round((hourSeconds / 3600) * 100), 100);
+              const rawPct = Math.min(Math.round((hourSeconds / 3600) * 100), 100);
+              const barHeightPct = hourSeconds > 0 ? Math.max(rawPct, 12) : 0;
               const label = hour === 0 ? "12A" : hour < 12 ? `${hour}A` : hour === 12 ? "12P" : `${hour - 12}P`;
 
               return (
                 <div key={hour} className="flex flex-col items-center gap-1 group relative">
                   <div className="w-full h-12 bg-slate-800/80 rounded-lg overflow-hidden flex flex-col justify-end p-0.5">
                     <div
-                      style={{ height: `${pct}%` }}
+                      style={{ height: `${barHeightPct}%` }}
                       className={`w-full rounded-md transition-all ${
-                        pct > 70
+                        rawPct > 70
                           ? "bg-gradient-to-t from-emerald-600 to-emerald-400"
-                          : pct > 20
+                          : rawPct > 20
                           ? "bg-gradient-to-t from-indigo-600 to-cyan-400"
-                          : pct > 0
-                          ? "bg-indigo-500/60"
+                          : hourSeconds > 0
+                          ? "bg-gradient-to-t from-indigo-500 to-cyan-400/90"
                           : "bg-transparent"
                       }`}
                     />
@@ -579,9 +591,9 @@ export function UserTelemetryTab({ user }: UserTelemetryTabProps) {
                   <span className="text-[9px] font-mono text-slate-400">{label}</span>
 
                   {/* Micro Tooltip */}
-                  {pct > 0 && (
+                  {hourSeconds > 0 && (
                     <div className="absolute bottom-16 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none bg-slate-800 text-[10px] text-white px-2 py-1 rounded-md shadow-lg whitespace-nowrap z-20 border border-slate-700">
-                      {label}: {formatSeconds(hourSeconds)} active ({pct}%)
+                      {label}: {formatSeconds(hourSeconds)} active ({rawPct}%)
                     </div>
                   )}
                 </div>
@@ -590,6 +602,50 @@ export function UserTelemetryTab({ user }: UserTelemetryTabProps) {
           </div>
         </div>
       )}
+
+      {/* 4B. Portal Pages / Tabs Activity Breakdown for Selected Day */}
+      {selectedDayForTimeline?.pathBreakdown &&
+        Object.keys(selectedDayForTimeline.pathBreakdown).length > 0 && (
+          <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-black text-slate-900 tracking-tight">
+                  Nexton Pages Used on {selectedDayForTimeline.date}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Active and idle time spent inside each Nexton workspace tab
+                </p>
+              </div>
+              <span className="text-xs font-bold text-cyan-700 bg-cyan-50 px-2.5 py-1 rounded-xl">
+                {Object.keys(selectedDayForTimeline.pathBreakdown).length} Pages Visited
+              </span>
+            </div>
+
+            <div className="divide-y divide-slate-100">
+              {Object.values(selectedDayForTimeline.pathBreakdown)
+                .sort((a, b) => (b.activeSeconds || 0) - (a.activeSeconds || 0))
+                .map((item) => (
+                  <div
+                    key={item.path}
+                    className="px-6 py-3 flex flex-wrap items-center justify-between gap-3 text-xs hover:bg-slate-50/70 transition-colors"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Monitor className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                      <code className="font-mono font-bold text-slate-800 truncate">{item.path}</code>
+                    </div>
+                    <div className="flex items-center gap-4 font-mono">
+                      <span className="text-emerald-700 font-bold">
+                        Active: {formatSeconds(item.activeSeconds || 0)}
+                      </span>
+                      <span className="text-amber-600 font-semibold">
+                        Idle: {formatSeconds(item.idleSeconds || 0)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          </div>
+        )}
 
       {/* 5. Day-by-Day Itemized Attendance Log Table */}
       <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">

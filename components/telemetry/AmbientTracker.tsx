@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useCallback } from "react";
 import { usePathname } from "next/navigation";
 import { AuthSession } from "@/lib/types";
 
@@ -8,23 +8,27 @@ interface AmbientTrackerProps {
   user: AuthSession;
 }
 
+const IDLE_THRESHOLD_MS = 3 * 60 * 1000; // 3 minutes without input = idle
+const FLUSH_INTERVAL_MS = 90 * 1000; // Flush every 90s to balance accuracy & Vercel invocations
+const TICK_INTERVAL_MS = 5 * 1000; // Local 5s tick (0 network cost)
+
 export function AmbientTracker({ user }: AmbientTrackerProps) {
   const pathname = usePathname();
   const pathnameRef = useRef<string>(pathname || "");
   const stateRef = useRef<"active" | "idle" | "background">("active");
-  const lastHeartbeatTimestamp = useRef<number>(Date.now());
-  const lastActiveTimestamp = useRef<number>(Date.now());
-  const idleTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const heartbeatIntervalRef = useRef<NodeJS.Timeout | null>(null);
+
+  const lastTickRef = useRef<number>(Date.now());
+  const lastInputRef = useRef<number>(Date.now());
   const throttleRef = useRef<number>(0);
 
-  // Keep pathname updated in ref without causing useEffect to re-mount
-  useEffect(() => {
-    pathnameRef.current = pathname || "";
-  }, [pathname]);
+  // Local second accumulators
+  const activeAccRef = useRef<number>(0);
+  const idleAccRef = useRef<number>(0);
+  const bgAccRef = useRef<number>(0);
 
-  // Detect OS & Browser
-  const getDeviceInfo = () => {
+  const uid = user?.userId || (user as any)?._id?.toString() || (user as any)?._id || "";
+
+  const getDeviceInfo = useCallback(() => {
     if (typeof window === "undefined") return {};
     const ua = navigator.userAgent;
     let os = "Desktop";
@@ -42,147 +46,202 @@ export function AmbientTracker({ user }: AmbientTrackerProps) {
 
     const screenResolution = `${window.screen.width}x${window.screen.height}`;
     return { os, browser, screenResolution };
-  };
+  }, []);
 
-  const getLocalDateString = () => {
+  const getLocalDateAndHour = () => {
     const d = new Date();
     const year = d.getFullYear();
     const month = String(d.getMonth() + 1).padStart(2, "0");
     const day = String(d.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
+    return {
+      clientDate: `${year}-${month}-${day}`,
+      clientHour: d.getHours(),
+    };
   };
 
-  const sendHeartbeat = async (forcedState?: "active" | "idle" | "background") => {
-    const uid = user?.userId || (user as any)?._id?.toString() || (user as any)?._id;
-    if (!user || !uid || typeof window === "undefined") return;
-
+  const accumulateSinceLastTick = useCallback(() => {
     const now = Date.now();
-    const elapsedSeconds = Math.min(
-      Math.max(Math.round((now - lastHeartbeatTimestamp.current) / 1000), 5),
-      180
-    );
-    lastHeartbeatTimestamp.current = now;
+    const elapsedSec = Math.min(Math.max(Math.round((now - lastTickRef.current) / 1000), 0), 600);
+    lastTickRef.current = now;
 
-    const currentState = forcedState || stateRef.current;
-    const currentPath = pathnameRef.current || window.location.pathname;
-    const deviceInfo = getDeviceInfo();
-    const clientDate = getLocalDateString();
+    if (elapsedSec <= 0) return;
 
-    try {
-      await fetch("/api/telemetry/heartbeat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          userId: uid,
-          state: currentState,
-          durationSeconds: elapsedSeconds,
-          currentPath,
-          deviceInfo,
-          clientDate,
-        }),
-      });
-    } catch {
-      // Silent catch for background telemetry
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      stateRef.current = "background";
+      bgAccRef.current += elapsedSec;
+    } else if (now - lastInputRef.current < IDLE_THRESHOLD_MS) {
+      stateRef.current = "active";
+      activeAccRef.current += elapsedSec;
+    } else {
+      stateRef.current = "idle";
+      idleAccRef.current += elapsedSec;
     }
-  };
+  }, []);
+
+  const flushHeartbeat = useCallback(
+    async (options?: {
+      forcedState?: "active" | "idle" | "background";
+      pathOverride?: string;
+      isLeave?: boolean;
+      useBeacon?: boolean;
+      minInitialPulse?: boolean;
+    }) => {
+      if (!uid || typeof window === "undefined") return;
+
+      accumulateSinceLastTick();
+
+      let activeDelta = activeAccRef.current;
+      const idleDelta = idleAccRef.current;
+      const backgroundDelta = bgAccRef.current;
+
+      if (options?.minInitialPulse && activeDelta === 0 && idleDelta === 0 && backgroundDelta === 0) {
+        activeDelta = 2;
+      }
+
+      const totalDelta = activeDelta + idleDelta + backgroundDelta;
+      if (totalDelta === 0 && !options?.isLeave && !options?.forcedState) return;
+
+      // Reset accumulators before async call so double-flushes never double-count
+      activeAccRef.current = 0;
+      idleAccRef.current = 0;
+      bgAccRef.current = 0;
+
+      const { clientDate, clientHour } = getLocalDateAndHour();
+      const currentState = options?.forcedState || stateRef.current;
+      const currentPath = options?.pathOverride || pathnameRef.current || window.location.pathname;
+      const deviceInfo = getDeviceInfo();
+
+      const bodyPayload = {
+        userId: uid,
+        action: options?.isLeave ? "leave" : undefined,
+        state: currentState,
+        activeDelta,
+        idleDelta,
+        backgroundDelta,
+        currentPath,
+        deviceInfo,
+        clientDate,
+        clientHour,
+      };
+
+      if (options?.useBeacon && typeof navigator !== "undefined" && navigator.sendBeacon) {
+        const blob = new Blob([JSON.stringify(bodyPayload)], { type: "application/json" });
+        navigator.sendBeacon("/api/telemetry/heartbeat", blob);
+        return;
+      }
+
+      try {
+        await fetch("/api/telemetry/heartbeat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          keepalive: true,
+          body: JSON.stringify(bodyPayload),
+        });
+      } catch {
+        // Restore deltas if network failed silently
+        activeAccRef.current += activeDelta;
+        idleAccRef.current += idleDelta;
+        bgAccRef.current += backgroundDelta;
+      }
+    },
+    [uid, accumulateSinceLastTick, getDeviceInfo]
+  );
+
+  // Flush accumulated seconds for previous route before switching to new pathname
+  useEffect(() => {
+    const prevPath = pathnameRef.current;
+    if (pathname && prevPath && pathname !== prevPath) {
+      flushHeartbeat({ pathOverride: prevPath });
+    }
+    pathnameRef.current = pathname || "";
+  }, [pathname, flushHeartbeat]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!uid) return;
 
-    const IDLE_THRESHOLD_MS = 3 * 60 * 1000; // 3 minutes without input = idle
-    const HEARTBEAT_INTERVAL_MS = 3 * 60 * 1000; // 3 minutes interval saves 66% Vercel invocations
+    lastTickRef.current = Date.now();
+    lastInputRef.current = Date.now();
 
-    const resetIdleTimer = () => {
+    const handleUserInput = () => {
       const now = Date.now();
-      lastActiveTimestamp.current = now;
-
-      // Throttle event processing to avoid high CPU work
-      if (now - throttleRef.current < 4000) return;
+      if (now - throttleRef.current < 2000) return;
       throttleRef.current = now;
 
+      // If transitioning from idle back to active, bank idle seconds first
+      if (stateRef.current === "idle" && document.visibilityState === "visible") {
+        accumulateSinceLastTick();
+        stateRef.current = "active";
+        lastInputRef.current = now;
+        flushHeartbeat({ forcedState: "active" });
+        return;
+      }
+
+      lastInputRef.current = now;
       if (document.visibilityState === "visible") {
-        if (stateRef.current !== "active") {
-          stateRef.current = "active";
-          sendHeartbeat("active");
-        }
+        stateRef.current = "active";
       }
-
-      if (idleTimeoutRef.current) {
-        clearTimeout(idleTimeoutRef.current);
-      }
-
-      idleTimeoutRef.current = setTimeout(() => {
-        if (document.visibilityState === "visible") {
-          stateRef.current = "idle";
-          sendHeartbeat("idle");
-        }
-      }, IDLE_THRESHOLD_MS);
     };
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === "hidden") {
+        // Bank active/idle seconds accrued before hiding, then switch to background
+        accumulateSinceLastTick();
         stateRef.current = "background";
-        sendHeartbeat("background");
+        flushHeartbeat({ forcedState: "background" });
       } else {
-        const timeSinceActive = Date.now() - lastActiveTimestamp.current;
-        if (timeSinceActive > IDLE_THRESHOLD_MS) {
-          stateRef.current = "idle";
-          sendHeartbeat("idle");
-        } else {
-          stateRef.current = "active";
-          sendHeartbeat("active");
-        }
-      }
-    };
-
-    const handleBeforeUnload = () => {
-      if (typeof navigator !== "undefined" && navigator.sendBeacon) {
-        const blob = new Blob(
-          [
-            JSON.stringify({
-              action: "leave",
-              currentPath: pathnameRef.current,
-              clientDate: getLocalDateString(),
-            }),
-          ],
-          { type: "application/json" }
-        );
-        navigator.sendBeacon("/api/telemetry/heartbeat", blob);
+        // Bank background seconds accrued while hidden, then resume active/idle
+        accumulateSinceLastTick();
+        const isStillActive = Date.now() - lastInputRef.current < IDLE_THRESHOLD_MS;
+        const nextState = isStillActive ? "active" : "idle";
+        stateRef.current = nextState;
+        flushHeartbeat({ forcedState: nextState });
       }
     };
 
     const handleWindowFocus = () => {
-      stateRef.current = "active";
-      resetIdleTimer();
-      sendHeartbeat("active");
+      lastInputRef.current = Date.now();
+      if (stateRef.current !== "active") {
+        accumulateSinceLastTick();
+        stateRef.current = "active";
+        flushHeartbeat({ forcedState: "active" });
+      }
     };
 
-    // Attach passive activity listeners
+    const handleBeforeUnload = () => {
+      flushHeartbeat({ isLeave: true, useBeacon: true });
+    };
+
     const events = ["mousemove", "keydown", "click", "scroll", "touchstart"];
-    events.forEach((evt) => window.addEventListener(evt, resetIdleTimer, { passive: true }));
+    events.forEach((evt) => window.addEventListener(evt, handleUserInput, { passive: true }));
     document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("focus", handleWindowFocus);
     window.addEventListener("beforeunload", handleBeforeUnload);
 
-    // Initial heartbeat on mount
-    sendHeartbeat("active");
-    resetIdleTimer();
+    // Initial presence ping on mount
+    flushHeartbeat({ forcedState: "active", minInitialPulse: true });
 
-    // Regular interval: pulse every 3 minutes (180s)
-    heartbeatIntervalRef.current = setInterval(() => {
-      sendHeartbeat();
-    }, HEARTBEAT_INTERVAL_MS);
+    // Local 5-second accuracy tick
+    const tickTimer = setInterval(() => {
+      accumulateSinceLastTick();
+    }, TICK_INTERVAL_MS);
+
+    // Periodic server flush every 90 seconds
+    const flushTimer = setInterval(() => {
+      flushHeartbeat();
+    }, FLUSH_INTERVAL_MS);
 
     return () => {
-      events.forEach((evt) => window.removeEventListener(evt, resetIdleTimer));
+      events.forEach((evt) => window.removeEventListener(evt, handleUserInput));
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("focus", handleWindowFocus);
       window.removeEventListener("beforeunload", handleBeforeUnload);
-      if (idleTimeoutRef.current) clearTimeout(idleTimeoutRef.current);
-      if (heartbeatIntervalRef.current) clearInterval(heartbeatIntervalRef.current);
+      clearInterval(tickTimer);
+      clearInterval(flushTimer);
+      // Flush remaining seconds when PortalShell unmounts across page transitions
+      flushHeartbeat({ useBeacon: true });
     };
-  }, [user]);
+  }, [uid, accumulateSinceLastTick, flushHeartbeat]);
 
   return null;
 }

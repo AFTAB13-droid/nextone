@@ -57,6 +57,10 @@ const UserDailyTelemetrySchema = new Schema(
       type: Schema.Types.Mixed,
       default: {},
     },
+    pathBreakdown: {
+      type: Schema.Types.Mixed,
+      default: {},
+    },
   },
   {
     timestamps: true,

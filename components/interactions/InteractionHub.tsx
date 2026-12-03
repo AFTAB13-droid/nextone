@@ -31,6 +31,8 @@ import { AuthSession, IInteraction, IUser, UserRole } from "@/lib/types";
 import { getUserAvatar } from "@/lib/avatarHelper";
 import { RoleBadge } from "@/components/ui/Badge";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import PageSkeleton from "@/components/ui/PageSkeleton";
+import { fastFetch } from "@/lib/fastFetch";
 
 interface InteractionHubProps {
   currentUser: AuthSession;
@@ -267,11 +269,7 @@ export function InteractionHub({ currentUser }: InteractionHubProps) {
   ).length;
 
   if (loading) {
-    return (
-      <div className="min-h-[500px] flex items-center justify-center">
-        <LoadingSpinner message="Loading Interaction Hub" subtext="Decrypting secure company broadcasts, leadership directives, and team messages" />
-      </div>
-    );
+    return <PageSkeleton cards={2} rows={6} />;
   }
 
   return (

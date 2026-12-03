@@ -128,14 +128,17 @@ function createWindow() {
     if (url.startsWith(NEXTON_ORIGIN)) {
       stopOfflineRetry();
 
-      // Sanity check: if Next.js RSC/HTML ever rendered raw self.__next_f text, force a clean cache-bypass reload
+      // Sanity check: if Next.js RSC/HTML ever rendered raw self.__next_f text, purge cache & reload
       if (autoHealAttempts < 2) {
         try {
           const isDistorted = await mainWindow.webContents.executeJavaScript(
-            `(function(){ var t = document.body && document.body.innerText ? document.body.innerText.trim() : ""; return t.includes("self.__next_f=self.__next_f") || t.includes('"ClientPageRoot"'); })()`
+            `(function(){ var t = document.body && document.body.innerText ? document.body.innerText : ""; return t.includes("self.__next_f") || t.includes('"ClientPageRoot"'); })()`
           );
           if (isDistorted) {
             autoHealAttempts += 1;
+            const s = session.fromPartition("persist:nexton");
+            await s.clearCache().catch(() => {});
+            await s.clearStorageData({ storages: ["cachestorage", "serviceworkers"] }).catch(() => {});
             mainWindow.webContents.reloadIgnoringCache();
             return;
           }
@@ -360,10 +363,11 @@ app.whenReady().then(async () => {
     app.setAsDefaultProtocolClient("nexton");
   }
 
-  // Clear stale HTTP/asset cache on startup (preserves login cookies & localStorage!)
+  // Clear stale HTTP/asset cache & service workers on startup (preserves login cookies & localStorage!)
   const nextonSession = session.fromPartition("persist:nexton");
   try {
     await nextonSession.clearCache();
+    await nextonSession.clearStorageData({ storages: ["cachestorage", "serviceworkers"] });
   } catch {}
 
   // Auto-grant media/display-capture/notifications silently for Nexton origin (eliminates Block/Allow popup)

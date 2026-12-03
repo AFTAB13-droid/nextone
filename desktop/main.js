@@ -17,6 +17,9 @@ const { execFile } = require("child_process");
 const NEXTON_URL = process.env.NEXTON_URL || "https://nextone-rust.vercel.app";
 const NEXTON_ORIGIN = new URL(NEXTON_URL).origin;
 
+// Disable GPU hardware acceleration to prevent Chromium GPU compositor white/blank screen glitches on Windows
+app.disableHardwareAcceleration();
+
 // Ensure Windows taskbar & notifications group under Nexton's AppUserModelID instead of Electron's default
 if (process.platform === "win32") {
   app.setAppUserModelId("com.nexton.desktop");
@@ -159,7 +162,7 @@ function createWindow() {
     }
   });
 
-  // Keyboard Refresh Shortcuts: F5, Ctrl+R, Cmd+R, Ctrl+Shift+R (Hard Reload)
+  // Keyboard Refresh & DevTools Shortcuts: F5, Ctrl+R, Ctrl+Shift+R, F12, Ctrl+Shift+I
   mainWindow.webContents.on("before-input-event", (event, input) => {
     if (input.type !== "keyDown") return;
     const isMod = input.control || input.meta;
@@ -170,6 +173,9 @@ function createWindow() {
       } else {
         mainWindow.webContents.reload();
       }
+    } else if (input.key === "F12" || (isMod && input.shift && input.key.toLowerCase() === "i")) {
+      event.preventDefault();
+      mainWindow.webContents.toggleDevTools();
     }
   });
 
@@ -196,6 +202,12 @@ function createWindow() {
         label: "Forward",
         enabled: mainWindow.webContents.canGoForward(),
         click: () => mainWindow && mainWindow.webContents.goForward(),
+      },
+      { type: "separator" },
+      {
+        label: "Toggle Developer Tools",
+        accelerator: "F12",
+        click: () => mainWindow && mainWindow.webContents.toggleDevTools(),
       },
       ...(params.isEditable
         ? [

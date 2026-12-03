@@ -9,16 +9,12 @@ const {
   Notification,
   nativeImage,
   session,
-  net,
 } = require("electron");
 const path = require("path");
 const { execFile } = require("child_process");
 
 const NEXTON_URL = process.env.NEXTON_URL || "https://nextone-rust.vercel.app";
 const NEXTON_ORIGIN = new URL(NEXTON_URL).origin;
-
-// Disable GPU hardware acceleration to prevent Chromium GPU compositor white/blank screen glitches on Windows
-app.disableHardwareAcceleration();
 
 // Ensure Windows taskbar & notifications group under Nexton's AppUserModelID instead of Electron's default
 if (process.platform === "win32") {
@@ -30,8 +26,6 @@ let tray = null;
 let isQuitting = false;
 let currentUser = null;
 let appTickInterval = null;
-let offlineRetryTimer = null;
-let autoHealAttempts = 0;
 
 // Single instance lock so only 1 Nexton window runs at a time
 const gotTheLock = app.requestSingleInstanceLock();
@@ -58,35 +52,6 @@ function createTrayIcon() {
   const base64Png =
     "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAP0lEQVQ4T2NkoBAwUqifAa+BycnpP2UamZqaMlBmgJqaGmUakJOTQ5kB586do8wAT09PygyIjY2lzABkMwApChAR5v2k/gAAAABJRU5ErkJggg==";
   return nativeImage.createFromDataURL(`data:image/png;base64,${base64Png}`);
-}
-
-function stopOfflineRetry() {
-  if (offlineRetryTimer) {
-    clearInterval(offlineRetryTimer);
-    offlineRetryTimer = null;
-  }
-}
-
-function startOfflineRetry() {
-  if (offlineRetryTimer) return;
-  offlineRetryTimer = setInterval(() => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    try {
-      const req = net.request({ method: "HEAD", url: NEXTON_URL });
-      req.on("response", () => {
-        stopOfflineRetry();
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.loadURL(NEXTON_URL);
-        }
-      });
-      req.on("error", () => {
-        // Still offline; will retry in 3s
-      });
-      req.end();
-    } catch {
-      // ignore
-    }
-  }, 3000);
 }
 
 function createWindow() {
@@ -116,111 +81,12 @@ function createWindow() {
 
   mainWindow.loadURL(NEXTON_URL);
 
-  // Immediately ensure head/title/script/style tags can never render visibly as text
-  mainWindow.webContents.on("dom-ready", () => {
-    mainWindow.webContents
-      .insertCSS("head, title, meta, link, script, style, template { display: none !important; }")
-      .catch(() => {});
-  });
-
-  // If internet is offline on boot (or drops during navigation), show branded offline screen & auto-retry
-  mainWindow.webContents.on("did-fail-load", (_event, errorCode, _errorDescription, validatedURL, isMainFrame) => {
-    if (!isMainFrame || errorCode === -3) return; // -3 = ERR_ABORTED (normal redirect)
-    if (validatedURL && validatedURL.startsWith("file://")) return;
-
-    mainWindow.loadFile(path.join(__dirname, "offline.html"));
-    startOfflineRetry();
-  });
-
-  // Auto-heal raw RSC/script distortion & show login window if user is not signed in yet
-  mainWindow.webContents.on("did-finish-load", async () => {
+  // If launched hidden on boot and user is not logged in yet, show login window once
+  mainWindow.webContents.on("did-finish-load", () => {
     const url = mainWindow.webContents.getURL();
-    if (url.startsWith(NEXTON_ORIGIN)) {
-      stopOfflineRetry();
-
-      // Sanity check: if Next.js RSC/HTML ever rendered raw self.__next_f text, purge cache & reload
-      if (autoHealAttempts < 2) {
-        try {
-          const isDistorted = await mainWindow.webContents.executeJavaScript(
-            `(function(){ var t = document.body && document.body.innerText ? document.body.innerText : ""; return t.includes("self.__next_f") || t.includes('"ClientPageRoot"'); })()`
-          );
-          if (isDistorted) {
-            autoHealAttempts += 1;
-            const s = session.fromPartition("persist:nexton");
-            await s.clearCache().catch(() => {});
-            await s.clearStorageData({ storages: ["cachestorage", "serviceworkers"] }).catch(() => {});
-            mainWindow.webContents.reloadIgnoringCache();
-            return;
-          }
-        } catch {}
-      }
-      autoHealAttempts = 0;
-
-      if (startHidden && url.includes("/login") && !mainWindow.isVisible()) {
-        mainWindow.show();
-      }
+    if (startHidden && url.includes("/login") && !mainWindow.isVisible()) {
+      mainWindow.show();
     }
-  });
-
-  // Keyboard Refresh & DevTools Shortcuts: F5, Ctrl+R, Ctrl+Shift+R, F12, Ctrl+Shift+I
-  mainWindow.webContents.on("before-input-event", (event, input) => {
-    if (input.type !== "keyDown") return;
-    const isMod = input.control || input.meta;
-    if (input.key === "F5" || (isMod && input.key.toLowerCase() === "r")) {
-      event.preventDefault();
-      if (input.shift) {
-        mainWindow.webContents.reloadIgnoringCache();
-      } else {
-        mainWindow.webContents.reload();
-      }
-    } else if (input.key === "F12" || (isMod && input.shift && input.key.toLowerCase() === "i")) {
-      event.preventDefault();
-      mainWindow.webContents.toggleDevTools();
-    }
-  });
-
-  // Right-Click Context Menu with Refresh & Navigation
-  mainWindow.webContents.on("context-menu", (_event, params) => {
-    const contextMenu = Menu.buildFromTemplate([
-      {
-        label: "Refresh Page",
-        accelerator: "CmdOrCtrl+R",
-        click: () => mainWindow && mainWindow.webContents.reload(),
-      },
-      {
-        label: "Hard Reload (Clear Cache)",
-        accelerator: "CmdOrCtrl+Shift+R",
-        click: () => mainWindow && mainWindow.webContents.reloadIgnoringCache(),
-      },
-      { type: "separator" },
-      {
-        label: "Back",
-        enabled: mainWindow.webContents.canGoBack(),
-        click: () => mainWindow && mainWindow.webContents.goBack(),
-      },
-      {
-        label: "Forward",
-        enabled: mainWindow.webContents.canGoForward(),
-        click: () => mainWindow && mainWindow.webContents.goForward(),
-      },
-      { type: "separator" },
-      {
-        label: "Toggle Developer Tools",
-        accelerator: "F12",
-        click: () => mainWindow && mainWindow.webContents.toggleDevTools(),
-      },
-      ...(params.isEditable
-        ? [
-            { type: "separator" },
-            { role: "cut" },
-            { role: "copy" },
-            { role: "paste" },
-          ]
-        : params.selectionText
-        ? [{ type: "separator" }, { role: "copy" }]
-        : []),
-    ]);
-    contextMenu.popup({ window: mainWindow });
   });
 
   // Minimize to tray instead of closing completely
@@ -245,16 +111,16 @@ function createTray() {
       },
     },
     {
+      label: "Status: Connected",
+      enabled: false,
+    },
+    {
       label: "Refresh Sync",
       click: () => {
         if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.reloadIgnoringCache();
+          mainWindow.reload();
         }
       },
-    },
-    {
-      label: "Status: Connected",
-      enabled: false,
     },
     ...(app.isPackaged
       ? []
@@ -372,7 +238,7 @@ function startActiveWindowPoller() {
   }, 5000);
 }
 
-app.whenReady().then(async () => {
+app.whenReady().then(() => {
   // Register nexton:// protocol so web browsers can wake/launch the Desktop App
   if (process.defaultApp) {
     if (process.argv.length >= 2) {
@@ -382,14 +248,8 @@ app.whenReady().then(async () => {
     app.setAsDefaultProtocolClient("nexton");
   }
 
-  // Clear stale HTTP/asset cache & service workers on startup (preserves login cookies & localStorage!)
-  const nextonSession = session.fromPartition("persist:nexton");
-  try {
-    await nextonSession.clearCache();
-    await nextonSession.clearStorageData({ storages: ["cachestorage", "serviceworkers"] });
-  } catch {}
-
   // Auto-grant media/display-capture/notifications silently for Nexton origin (eliminates Block/Allow popup)
+  const nextonSession = session.fromPartition("persist:nexton");
   nextonSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
     const origin = requestingOrigin || (webContents ? webContents.getURL() : "");
     if (origin.startsWith(NEXTON_ORIGIN)) {
@@ -421,13 +281,6 @@ app.whenReady().then(async () => {
   createWindow();
   createTray();
   startActiveWindowPoller();
-
-  // Manual retry from offline.html
-  ipcMain.on("retry-load", () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.loadURL(NEXTON_URL);
-    }
-  });
 
   // Silent full-screen sources for WebRTC streaming (no permission popup)
   ipcMain.handle("get-screen-sources", async () => {
@@ -490,6 +343,5 @@ app.whenReady().then(async () => {
 
 app.on("before-quit", () => {
   isQuitting = true;
-  stopOfflineRetry();
   if (appTickInterval) clearInterval(appTickInterval);
 });

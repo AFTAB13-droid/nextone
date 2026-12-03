@@ -23,8 +23,6 @@ import {
 import { AuthSession, ITask, IUser, IQuery, ITarget } from "@/lib/types";
 import Link from "next/link";
 import Image from "next/image";
-import { fastFetch } from "@/lib/fastFetch";
-import PageSkeleton from "@/components/ui/PageSkeleton";
 
 export default function EmployeeDashboardPage() {
   const [currentUser, setCurrentUser] = useState<AuthSession | null>(null);
@@ -37,40 +35,39 @@ export default function EmployeeDashboardPage() {
   const [isQueryModalOpen, setIsQueryModalOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  const fetchData = async (forceRefresh = false) => {
+  const fetchData = async () => {
     try {
-      const [meData, tasksData, queriesData, targetData] = await Promise.all([
-        fastFetch<{ user: AuthSession }>("/api/auth/me", { ttlMs: 60000 }),
-        fastFetch<{ tasks: ITask[] }>("/api/tasks", {
-          forceRefresh,
-          onRevalidate: (d) => d?.tasks && setTasks(d.tasks),
-        }),
-        fastFetch<{ queries: IQuery[] }>("/api/queries", {
-          forceRefresh,
-          onRevalidate: (d) => d?.queries && setQueries(d.queries),
-        }),
-        fastFetch<{ target: ITarget | null }>("/api/targets", {
-          forceRefresh,
-          onRevalidate: (d) => setTodayTarget(d?.target || null),
-        }),
+      const [meRes, tasksRes, queriesRes, targetRes] = await Promise.all([
+        fetch("/api/auth/me"),
+        fetch("/api/tasks"),
+        fetch("/api/queries"),
+        fetch("/api/targets"),
       ]);
 
-      if (meData?.user) {
-        setCurrentUser(meData.user);
-        if (meData.user.managerId) {
-          const rawMgr = meData.user.managerId as unknown;
-          const mgrId =
-            typeof rawMgr === "object" && rawMgr !== null
-              ? (rawMgr as { _id: string })._id
-              : String(rawMgr);
-          fastFetch<{ user: IUser }>(`/api/users/${mgrId}`, { ttlMs: 120000 }).then((ud) => {
-            if (ud?.user) setManagerUser(ud.user);
-          });
+      if (meRes.ok) {
+        const d = await meRes.json();
+        setCurrentUser(d.user);
+        if (d.user.managerId) {
+          const mgrId = typeof d.user.managerId === "object" ? d.user.managerId._id : d.user.managerId;
+          const uRes = await fetch(`/api/users/${mgrId}`);
+          if (uRes.ok) {
+            const ud = await uRes.json();
+            setManagerUser(ud.user);
+          }
         }
       }
-      if (tasksData?.tasks) setTasks(tasksData.tasks);
-      if (queriesData?.queries) setQueries(queriesData.queries);
-      if (targetData) setTodayTarget(targetData.target || null);
+      if (tasksRes.ok) {
+        const d = await tasksRes.json();
+        setTasks(d.tasks || []);
+      }
+      if (queriesRes.ok) {
+        const d = await queriesRes.json();
+        setQueries(d.queries || []);
+      }
+      if (targetRes.ok) {
+        const d = await targetRes.json();
+        setTodayTarget(d.target || null);
+      }
     } catch (e) {
       console.error(e);
     } finally {
@@ -83,7 +80,11 @@ export default function EmployeeDashboardPage() {
   }, []);
 
   if (loading || !currentUser) {
-    return <PageSkeleton cards={4} rows={5} />;
+    return (
+      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
+        <LoadingSpinner fullscreen message="Loading Workspace" subtext="Syncing personal mission tasks, daily goals, and supervisor communications" />
+      </div>
+    );
   }
 
   const activeTasks = tasks.filter((t) => t.status !== "completed");

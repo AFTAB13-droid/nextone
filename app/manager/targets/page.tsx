@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import PortalShell from "@/components/layout/PortalShell";
-import PageSkeleton from "@/components/ui/PageSkeleton";
+import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import TargetCard from "@/components/targets/TargetCard";
 import SetEmployeeTargetModal from "@/components/targets/SetEmployeeTargetModal";
 import StatCard from "@/components/ui/StatCard";
@@ -71,7 +71,15 @@ export default function ManagerTargetsPage() {
   }, [selectedDate, selectedEmployeeId]);
 
   if (loading || !currentUser) {
-    return <PageSkeleton cards={4} rows={5} />;
+    return (
+      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
+        <LoadingSpinner
+          fullscreen
+          message="Loading Team Daily Targets"
+          subtext="Aggregating performance quotas and team completion milestones"
+        />
+      </div>
+    );
   }
 
   // Count metrics for the selected date

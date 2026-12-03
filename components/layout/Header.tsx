@@ -9,7 +9,6 @@ import { RoleBadge } from "@/components/ui/Badge";
 import { AuthSession } from "@/lib/types";
 import { getUserAvatar } from "@/lib/avatarHelper";
 import Image from "next/image";
-import { fastFetch } from "@/lib/fastFetch";
 
 interface HeaderProps {
   user: AuthSession;
@@ -25,8 +24,9 @@ export function Header({ user, title, subtitle }: HeaderProps) {
 
   // Sync currentUser with latest profile from DB and listen to updates
   useEffect(() => {
-    const fetchCurrentAuth = (force = false) => {
-      fastFetch<{ user: AuthSession }>("/api/auth/me", { ttlMs: 60000, forceRefresh: force })
+    const fetchCurrentAuth = () => {
+      fetch("/api/auth/me")
+        .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (data?.user) {
             setCurrentUser((prev) => ({ ...prev, ...data.user }));
@@ -42,7 +42,7 @@ export function Header({ user, title, subtitle }: HeaderProps) {
       if (customEvent.detail) {
         setCurrentUser((prev) => ({ ...prev, ...customEvent.detail }));
       } else {
-        fetchCurrentAuth(true);
+        fetchCurrentAuth();
       }
     };
 
@@ -50,11 +50,10 @@ export function Header({ user, title, subtitle }: HeaderProps) {
     return () => window.removeEventListener("profile-updated", handleProfileUpdated);
   }, []);
 
-  // Initial unread count fetch and live synchronization (pauses when tab hidden)
+  // Initial unread count fetch and live synchronization
   useEffect(() => {
     const fetchUnread = () => {
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      fetch("/api/notifications?limit=10")
+      fetch("/api/notifications")
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (data && typeof data.unreadCount === "number") {
@@ -66,8 +65,8 @@ export function Header({ user, title, subtitle }: HeaderProps) {
 
     fetchUnread();
 
-    // Responsive polling every 20s when visible + instant sync on focus/visibility
-    const pollTimer = setInterval(fetchUnread, 20000);
+    // Fast responsive polling (every 8 seconds) + instant sync on window focus and visibility
+    const pollTimer = setInterval(fetchUnread, 8000);
     const handleVisibility = () => {
       if (document.visibilityState === "visible") fetchUnread();
     };

@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import PortalShell from "@/components/layout/PortalShell";
-import PageSkeleton from "@/components/ui/PageSkeleton";
+import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import QueryCard from "@/components/queries/QueryCard";
 import QueryModal from "@/components/queries/QueryModal";
 import CreateQueryModal from "@/components/queries/CreateQueryModal";
@@ -122,7 +122,15 @@ export default function EmployeeQueriesPage() {
   };
 
   if (loading || !currentUser) {
-    return <PageSkeleton cards={4} rows={5} />;
+    return (
+      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
+        <LoadingSpinner
+          fullscreen
+          message="Loading Query Desk"
+          subtext="Fetching communication threads, manager responses, and escalations"
+        />
+      </div>
+    );
   }
 
   return (

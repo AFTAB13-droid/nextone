@@ -15,8 +15,6 @@ import {
   Search,
 } from "lucide-react";
 import { AuthSession, ITarget } from "@/lib/types";
-import { fastFetch } from "@/lib/fastFetch";
-import PageSkeleton from "@/components/ui/PageSkeleton";
 
 export default function EmployeeTargetsPage() {
   const [currentUser, setCurrentUser] = useState<AuthSession | null>(null);
@@ -26,23 +24,26 @@ export default function EmployeeTargetsPage() {
   const [historySearch, setHistorySearch] = useState<string>("");
   const [loading, setLoading] = useState(true);
 
-  const fetchData = async (forceRefresh = false) => {
+  const fetchData = async () => {
     try {
-      const [meData, todayData, historyData] = await Promise.all([
-        fastFetch<{ user: AuthSession }>("/api/auth/me", { ttlMs: 60000 }),
-        fastFetch<{ target: ITarget | null }>("/api/targets", {
-          forceRefresh,
-          onRevalidate: (d) => setTodayTarget(d?.target || null),
-        }),
-        fastFetch<{ history: ITarget[] }>("/api/targets/history", {
-          forceRefresh,
-          onRevalidate: (d) => d?.history && setHistory(d.history),
-        }),
+      const [meRes, todayRes, historyRes] = await Promise.all([
+        fetch("/api/auth/me"),
+        fetch("/api/targets"),
+        fetch("/api/targets/history"),
       ]);
 
-      if (meData?.user) setCurrentUser(meData.user);
-      if (todayData) setTodayTarget(todayData.target || null);
-      if (historyData?.history) setHistory(historyData.history);
+      if (meRes.ok) {
+        const d = await meRes.json();
+        setCurrentUser(d.user);
+      }
+      if (todayRes.ok) {
+        const d = await todayRes.json();
+        setTodayTarget(d.target || null);
+      }
+      if (historyRes.ok) {
+        const d = await historyRes.json();
+        setHistory(d.history || []);
+      }
     } catch (err) {
       console.error(err);
     } finally {
@@ -99,7 +100,15 @@ export default function EmployeeTargetsPage() {
     : "rose";
 
   if (loading || !currentUser) {
-    return <PageSkeleton cards={4} rows={4} />;
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+        <LoadingSpinner
+          fullscreen
+          message="Loading Daily Targets"
+          subtext="Fetching milestone objectives and commitment logs"
+        />
+      </div>
+    );
   }
 
   return (
@@ -156,6 +165,7 @@ export default function EmployeeTargetsPage() {
             currentUserId={currentUser.userId}
             onTargetSaved={(target) => {
               setTodayTarget(target);
+              fetchData();
             }}
             onCommentAdded={(updated) => {
               setTodayTarget(updated);

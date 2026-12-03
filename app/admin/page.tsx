@@ -22,8 +22,6 @@ import {
 } from "lucide-react";
 import { AuthSession, ITask, IUser, IQuery } from "@/lib/types";
 import Link from "next/link";
-import { fastFetch } from "@/lib/fastFetch";
-import PageSkeleton from "@/components/ui/PageSkeleton";
 import Image from "next/image";
 
 export default function AdminDashboardPage() {
@@ -47,33 +45,36 @@ export default function AdminDashboardPage() {
   const [isCreateUserOpen, setIsCreateUserOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  const fetchData = async (forceRefresh = false) => {
+  const fetchData = async () => {
     try {
-      const [meData, tasksData, usersData, queriesData, metricsData] = await Promise.all([
-        fastFetch<{ user: AuthSession }>("/api/auth/me", { ttlMs: 60000 }),
-        fastFetch<{ tasks: ITask[] }>("/api/tasks", {
-          forceRefresh,
-          onRevalidate: (d) => d?.tasks && setTasks(d.tasks),
-        }),
-        fastFetch<{ users: IUser[] }>("/api/users", {
-          forceRefresh,
-          onRevalidate: (d) => d?.users && setUsers(d.users),
-        }),
-        fastFetch<{ queries: IQuery[] }>("/api/queries", {
-          forceRefresh,
-          onRevalidate: (d) => d?.queries && setQueries(d.queries),
-        }),
-        fastFetch<{ metrics: typeof metrics }>("/api/tasks/metrics", {
-          forceRefresh,
-          onRevalidate: (d) => d?.metrics && setMetrics(d.metrics),
-        }),
+      const [meRes, tasksRes, usersRes, queriesRes, metricsRes] = await Promise.all([
+        fetch("/api/auth/me"),
+        fetch("/api/tasks"),
+        fetch("/api/users"),
+        fetch("/api/queries"),
+        fetch("/api/tasks/metrics"),
       ]);
 
-      if (meData?.user) setCurrentUser(meData.user);
-      if (tasksData?.tasks) setTasks(tasksData.tasks);
-      if (usersData?.users) setUsers(usersData.users);
-      if (queriesData?.queries) setQueries(queriesData.queries);
-      if (metricsData?.metrics) setMetrics(metricsData.metrics);
+      if (meRes.ok) {
+        const d = await meRes.json();
+        setCurrentUser(d.user);
+      }
+      if (tasksRes.ok) {
+        const d = await tasksRes.json();
+        setTasks(d.tasks || []);
+      }
+      if (usersRes.ok) {
+        const d = await usersRes.json();
+        setUsers(d.users || []);
+      }
+      if (queriesRes.ok) {
+        const d = await queriesRes.json();
+        setQueries(d.queries || []);
+      }
+      if (metricsRes.ok) {
+        const d = await metricsRes.json();
+        if (d.metrics) setMetrics(d.metrics);
+      }
     } catch (e) {
       console.error(e);
     } finally {
@@ -86,7 +87,11 @@ export default function AdminDashboardPage() {
   }, []);
 
   if (loading || !currentUser) {
-    return <PageSkeleton cards={4} rows={5} />;
+    return (
+      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
+        <LoadingSpinner fullscreen message="Loading Executive Dashboard" subtext="Aggregating company metrics, operational KPIs, and active sprints" />
+      </div>
+    );
   }
 
   const managers = users.filter((u) => u.role === "manager");

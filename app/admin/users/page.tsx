@@ -37,8 +37,6 @@ import {
 } from "lucide-react";
 import { AuthSession, IUser } from "@/lib/types";
 import Image from "next/image";
-import { fastFetch } from "@/lib/fastFetch";
-import PageSkeleton from "@/components/ui/PageSkeleton";
 
 export default function AdminUsersPage() {
   const [currentUser, setCurrentUser] = useState<AuthSession | null>(null);
@@ -65,17 +63,20 @@ export default function AdminUsersPage() {
 
   const [loading, setLoading] = useState(true);
 
-  const fetchData = async (forceRefresh = false) => {
+  const fetchData = async () => {
     try {
-      const [meData, usersData] = await Promise.all([
-        fastFetch<{ user: AuthSession }>("/api/auth/me", { ttlMs: 60000 }),
-        fastFetch<{ users: IUser[] }>("/api/users", {
-          forceRefresh,
-          onRevalidate: (d) => d?.users && setUsers(d.users),
-        }),
+      const [meRes, usersRes] = await Promise.all([
+        fetch("/api/auth/me"),
+        fetch("/api/users"),
       ]);
-      if (meData?.user) setCurrentUser(meData.user);
-      if (usersData?.users) setUsers(usersData.users);
+      if (meRes.ok) {
+        const d = await meRes.json();
+        setCurrentUser(d.user);
+      }
+      if (usersRes.ok) {
+        const d = await usersRes.json();
+        setUsers(d.users || []);
+      }
     } catch (e) {
       console.error(e);
     } finally {
@@ -88,7 +89,11 @@ export default function AdminUsersPage() {
   }, []);
 
   if (loading || !currentUser) {
-    return <PageSkeleton cards={4} rows={6} />;
+    return (
+      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
+        <LoadingSpinner fullscreen message="Loading Organization & Hierarchy" subtext="Synchronizing company rosters and supervisory teams" />
+      </div>
+    );
   }
 
   const handleToggleStatus = async (user: IUser) => {

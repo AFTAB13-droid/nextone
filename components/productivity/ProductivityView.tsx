@@ -27,7 +27,6 @@ import {
 } from "lucide-react";
 import { INote, ITodo, AuthSession } from "@/lib/types";
 import Image from "next/image";
-import PageSkeleton from "@/components/ui/PageSkeleton";
 
 interface ProductivityViewProps {
   currentUser: AuthSession;
@@ -313,10 +312,6 @@ export function ProductivityView({ currentUser }: ProductivityViewProps) {
   const otherNotes = filteredNotes.filter((n) => !n.isPinned);
 
   const availableTags = ["All", "Work", "Productivity", "Architecture", "Personal", "Ideas"];
-
-  if (notesLoading && todosLoading && notes.length === 0 && todos.length === 0) {
-    return <PageSkeleton cards={2} rows={6} />;
-  }
 
   return (
     <div className="space-y-6">

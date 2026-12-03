@@ -32,7 +32,6 @@
     "files": [
       "main.js",
       "preload.js",
-      "offline.html",
       "package.json",
       "icon.png",
       "icon.ico"
@@ -49,8 +48,6 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "runAfterFinish": true,
-      "deleteAppDataOnUninstall": true,
-      "include": "build/installer.nsh",
       "installerIcon": "icon.ico",
       "uninstallerIcon": "icon.ico"
     },

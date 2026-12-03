@@ -149,8 +149,8 @@ export function NotificationDrawer({
     if (showSpinner) setIsRefreshing(true);
 
     try {
-      const limit = isOpen ? 100 : 15;
-      const res = await fetch(`/api/notifications?limit=${limit}`, {
+      // Fetch up to 100 notifications so all user notifications are visible
+      const res = await fetch("/api/notifications?limit=100", {
         headers: { "Cache-Control": "no-cache" },
       });
       if (res.ok) {
@@ -176,16 +176,14 @@ export function NotificationDrawer({
     }
   };
 
-  // Immediate fetch when drawer opens + adaptive smart polling (pauses when tab is hidden)
+  // Immediate fetch when drawer opens + adaptive smart polling
   useEffect(() => {
     if (isOpen) {
       fetchNotifications(false, false);
     }
-    const pollInterval = isOpen ? 5000 : 25000;
-    const interval = setInterval(() => {
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      fetchNotifications(true, false);
-    }, pollInterval);
+    // High-frequency 4s poll when drawer is open, 10s when closed
+    const pollInterval = isOpen ? 4000 : 10000;
+    const interval = setInterval(() => fetchNotifications(true, false), pollInterval);
 
     return () => clearInterval(interval);
   }, [isOpen, soundEnabled]);

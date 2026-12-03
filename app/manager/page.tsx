@@ -21,8 +21,6 @@ import {
 } from "lucide-react";
 import { AuthSession, ITask, IUser, IQuery } from "@/lib/types";
 import Link from "next/link";
-import { fastFetch } from "@/lib/fastFetch";
-import PageSkeleton from "@/components/ui/PageSkeleton";
 import Image from "next/image";
 
 export default function ManagerDashboardPage() {
@@ -36,28 +34,31 @@ export default function ManagerDashboardPage() {
   const [isCreateQueryOpen, setIsCreateQueryOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  const fetchData = async (forceRefresh = false) => {
+  const fetchData = async () => {
     try {
-      const [meData, tasksData, teamData, queriesData] = await Promise.all([
-        fastFetch<{ user: AuthSession }>("/api/auth/me", { ttlMs: 60000 }),
-        fastFetch<{ tasks: ITask[] }>("/api/tasks", {
-          forceRefresh,
-          onRevalidate: (d) => d?.tasks && setTasks(d.tasks),
-        }),
-        fastFetch<{ users: IUser[] }>("/api/users?team=true", {
-          forceRefresh,
-          onRevalidate: (d) => d?.users && setTeamMembers(d.users),
-        }),
-        fastFetch<{ queries: IQuery[] }>("/api/queries", {
-          forceRefresh,
-          onRevalidate: (d) => d?.queries && setQueries(d.queries),
-        }),
+      const [meRes, tasksRes, teamRes, queriesRes] = await Promise.all([
+        fetch("/api/auth/me"),
+        fetch("/api/tasks"),
+        fetch("/api/users?team=true"),
+        fetch("/api/queries"),
       ]);
 
-      if (meData?.user) setCurrentUser(meData.user);
-      if (tasksData?.tasks) setTasks(tasksData.tasks);
-      if (teamData?.users) setTeamMembers(teamData.users);
-      if (queriesData?.queries) setQueries(queriesData.queries);
+      if (meRes.ok) {
+        const d = await meRes.json();
+        setCurrentUser(d.user);
+      }
+      if (tasksRes.ok) {
+        const d = await tasksRes.json();
+        setTasks(d.tasks || []);
+      }
+      if (teamRes.ok) {
+        const d = await teamRes.json();
+        setTeamMembers(d.users || []);
+      }
+      if (queriesRes.ok) {
+        const d = await queriesRes.json();
+        setQueries(d.queries || []);
+      }
     } catch (e) {
       console.error(e);
     } finally {
@@ -70,7 +71,11 @@ export default function ManagerDashboardPage() {
   }, []);
 
   if (loading || !currentUser) {
-    return <PageSkeleton cards={4} rows={5} />;
+    return (
+      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
+        <LoadingSpinner fullscreen message="Loading Manager Overview" subtext="Syncing team delegation pipelines, live targets, and subordinate metrics" />
+      </div>
+    );
   }
 
   // Tasks assigned directly to this manager by Admin

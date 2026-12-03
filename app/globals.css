@@ -2,17 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-head, title, meta, link, script, style, template {
-  display: none !important;
-}
-
-@layer base {
-  html, body, div, section, article, aside, header, footer, main, nav,
-  h1, h2, h3, h4, h5, h6, p, ul, ol, li, form, fieldset, blockquote, pre {
-    display: block;
-  }
-}
-
 :root {
   --foreground-rgb: 15, 23, 42;
   --background-start: #f8fafc;

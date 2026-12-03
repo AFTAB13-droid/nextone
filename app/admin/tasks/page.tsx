@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import PortalShell from "@/components/layout/PortalShell";
-import PageSkeleton from "@/components/ui/PageSkeleton";
+import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import TaskCard from "@/components/tasks/TaskCard";
 import TaskModal from "@/components/tasks/TaskModal";
 import CreateTaskModal from "@/components/tasks/CreateTaskModal";
@@ -66,7 +66,11 @@ export default function AdminTasksPage() {
   }, []);
 
   if (loading || !currentUser) {
-    return <PageSkeleton cards={4} rows={5} />;
+    return (
+      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
+        <LoadingSpinner fullscreen message="Loading Master Task Board" subtext="Fetching company missions, sprint milestones, and progress telemetry" />
+      </div>
+    );
   }
 
   const filteredTasks = tasks.filter((t) => {

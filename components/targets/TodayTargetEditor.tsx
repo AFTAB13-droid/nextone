@@ -102,15 +102,10 @@ export function TodayTargetEditor({
     }
   };
 
-  // 1-Click Quick Status Toggle (e.g. Mark as Achieved) — Optimistic UI
+  // 1-Click Quick Status Toggle (e.g. Mark as Achieved)
   const handleQuickStatus = async (newStatus: "achieved" | "in_progress" | "partially_achieved") => {
     if (!todayTarget) return;
-    const prevTarget = todayTarget;
-    const optimisticTarget = { ...todayTarget, status: newStatus, lastUpdatedTime: new Date().toISOString() };
-    setStatus(newStatus);
-    setMessage(newStatus === "achieved" ? "Target marked as Achieved! Great job!" : "Status updated.");
-    if (onTargetSaved) onTargetSaved(optimisticTarget as ITarget);
-
+    setSaving(true);
     try {
       const res = await fetch("/api/targets", {
         method: "POST",
@@ -123,54 +118,50 @@ export function TodayTargetEditor({
       });
       const data = await res.json();
       if (res.ok && data.target) {
+        setStatus(newStatus);
+        setMessage(newStatus === "achieved" ? "Target marked as Achieved! Great job!" : "Status updated.");
         if (onTargetSaved) onTargetSaved(data.target);
         setTimeout(() => setMessage(null), 4000);
-      } else if (onTargetSaved) {
-        onTargetSaved(prevTarget);
       }
-    } catch {
-      if (onTargetSaved) onTargetSaved(prevTarget);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setSaving(false);
     }
   };
 
-  // Append a timestamped quick progress update — Optimistic UI
+  // Append a timestamped quick progress update
   const handleAddQuickNote = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!quickNote.trim() || !todayTarget) return;
 
-    const prevTarget = todayTarget;
+    setLoggingNote(true);
     const nowTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     const formattedNote = `[${nowTime}] ${quickNote.trim()}`;
     const updatedNotes = todayTarget.progressNotes
       ? `${todayTarget.progressNotes}\n${formattedNote}`
       : formattedNote;
 
-    // Immediate optimistic feedback
-    setProgressNotes(updatedNotes);
-    setQuickNote("");
-    setMessage("Progress update logged!");
-    if (onTargetSaved) {
-      onTargetSaved({ ...todayTarget, progressNotes: updatedNotes, lastUpdatedTime: new Date().toISOString() } as ITarget);
-    }
-
-    setLoggingNote(true);
     try {
       const res = await fetch("/api/targets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          targetText: prevTarget.targetText,
+          targetText: todayTarget.targetText,
           progressNotes: updatedNotes,
-          status: prevTarget.status,
+          status: todayTarget.status,
         }),
       });
       const data = await res.json();
       if (res.ok && data.target) {
+        setProgressNotes(updatedNotes);
+        setQuickNote("");
+        setMessage("Progress update logged!");
         if (onTargetSaved) onTargetSaved(data.target);
         setTimeout(() => setMessage(null), 3000);
       }
-    } catch {
-      if (onTargetSaved) onTargetSaved(prevTarget);
+    } catch (e) {
+      console.error(e);
     } finally {
       setLoggingNote(false);
     }

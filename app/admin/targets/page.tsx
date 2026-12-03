@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import PortalShell from "@/components/layout/PortalShell";
-import PageSkeleton from "@/components/ui/PageSkeleton";
+import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import TargetCard from "@/components/targets/TargetCard";
 import StatCard from "@/components/ui/StatCard";
 import {
@@ -67,7 +67,11 @@ export default function AdminTargetsPage() {
   }, [selectedDate, selectedManagerId]);
 
   if (loading || !currentUser) {
-    return <PageSkeleton cards={4} rows={5} />;
+    return (
+      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
+        <LoadingSpinner fullscreen message="Loading Daily Targets" subtext="Aggregating performance goals, quota milestones, and completion logs" />
+      </div>
+    );
   }
 
   const achievedCount = targets.filter((t) => t.status === "achieved").length;

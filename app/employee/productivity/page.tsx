@@ -2,8 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import PortalShell from "@/components/layout/PortalShell";
-import PageSkeleton from "@/components/ui/PageSkeleton";
-import { fastFetch } from "@/lib/fastFetch";
+import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import ProductivityView from "@/components/productivity/ProductivityView";
 import { AuthSession } from "@/lib/types";
 
@@ -12,16 +11,21 @@ export default function EmployeeProductivityPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fastFetch<{ user: AuthSession }>("/api/auth/me", { ttlMs: 60000 })
+    fetch("/api/auth/me")
+      .then((res) => res.json())
       .then((d) => {
-        if (d?.user) setCurrentUser(d.user);
+        if (d.user) setCurrentUser(d.user);
       })
       .catch(console.error)
       .finally(() => setLoading(false));
   }, []);
 
   if (loading || !currentUser) {
-    return <PageSkeleton cards={2} rows={5} />;
+    return (
+      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
+        <LoadingSpinner fullscreen message="Loading Notes & Workspace" subtext="Accessing encrypted personal scratchpad and checklist storage" />
+      </div>
+    );
   }
 
   return (

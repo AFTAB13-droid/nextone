@@ -113,6 +113,13 @@ function createWindow() {
 
   mainWindow.loadURL(NEXTON_URL);
 
+  // Immediately ensure head/title/script/style tags can never render visibly as text
+  mainWindow.webContents.on("dom-ready", () => {
+    mainWindow.webContents
+      .insertCSS("head, title, meta, link, script, style, template { display: none !important; }")
+      .catch(() => {});
+  });
+
   // If internet is offline on boot (or drops during navigation), show branded offline screen & auto-retry
   mainWindow.webContents.on("did-fail-load", (_event, errorCode, _errorDescription, validatedURL, isMainFrame) => {
     if (!isMainFrame || errorCode === -3) return; // -3 = ERR_ABORTED (normal redirect)

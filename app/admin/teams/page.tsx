@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import PortalShell from "@/components/layout/PortalShell";
-import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import PageSkeleton from "@/components/ui/PageSkeleton";
 import StatCard from "@/components/ui/StatCard";
 import CreateUserModal from "@/components/users/CreateUserModal";
 import AssignManagerModal from "@/components/users/AssignManagerModal";
@@ -130,15 +130,7 @@ export default function AdminTeamsPage() {
   };
 
   if (loading || !currentUser) {
-    return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-        <LoadingSpinner
-          fullscreen
-          message="Loading Organization Hierarchy"
-          subtext="Synchronizing company branches and supervisory lines"
-        />
-      </div>
-    );
+    return <PageSkeleton cards={4} rows={5} />;
   }
 
   return (

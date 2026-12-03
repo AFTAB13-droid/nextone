@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import PortalShell from "@/components/layout/PortalShell";
-import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import PageSkeleton from "@/components/ui/PageSkeleton";
 import TaskCard from "@/components/tasks/TaskCard";
 import TaskModal from "@/components/tasks/TaskModal";
 import CreateTaskModal from "@/components/tasks/CreateTaskModal";
@@ -165,15 +165,7 @@ export default function ManagerTasksPage() {
   };
 
   if (loading || !currentUser) {
-    return (
-      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
-        <LoadingSpinner
-          fullscreen
-          message="Loading Tasks & Delegation"
-          subtext="Fetching assigned sprint tasks, deliverables, and team delegation board"
-        />
-      </div>
-    );
+    return <PageSkeleton cards={4} rows={5} />;
   }
 
   // Summary Metrics

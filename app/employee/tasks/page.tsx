@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import PortalShell from "@/components/layout/PortalShell";
-import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import PageSkeleton from "@/components/ui/PageSkeleton";
 import TaskCard from "@/components/tasks/TaskCard";
 import TaskModal from "@/components/tasks/TaskModal";
 import StatCard from "@/components/ui/StatCard";
@@ -147,11 +147,7 @@ export default function EmployeeTasksPage() {
   };
 
   if (loading || !currentUser) {
-    return (
-      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
-        <LoadingSpinner fullscreen message="Loading Assigned Tasks" subtext="Fetching assigned sprint objectives and task deliverables" />
-      </div>
-    );
+    return <PageSkeleton cards={4} rows={5} />;
   }
 
   return (

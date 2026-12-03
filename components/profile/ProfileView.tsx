@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import PortalShell from "@/components/layout/PortalShell";
-import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import PageSkeleton from "@/components/ui/PageSkeleton";
+import { fastFetch } from "@/lib/fastFetch";
 import { RoleBadge } from "@/components/ui/Badge";
 import { getUserAvatar } from "@/lib/avatarHelper";
 import { ImageCropperModal } from "@/components/profile/ImageCropperModal";
@@ -84,29 +85,42 @@ export function ProfileView() {
   const [showWelcomePreview, setShowWelcomePreview] = useState(false);
 
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const fetchProfile = async () => {
+  const fetchProfile = async (forceRefresh = false) => {
+    setLoadError(null);
     try {
-      const [meRes, profileRes] = await Promise.all([
-        fetch("/api/auth/me"),
-        fetch("/api/profile"),
+      const [meData, pd] = await Promise.all([
+        fastFetch<{ user: AuthSession }>("/api/auth/me", { ttlMs: 60000, forceRefresh }),
+        fastFetch<{ user: IUser; subordinates?: IUser[]; stats?: ProfileStats }>("/api/profile", {
+          ttlMs: 30000,
+          forceRefresh,
+          onRevalidate: (fresh) => {
+            if (fresh?.user) {
+              setProfileData(fresh.user);
+              setSubordinates(fresh.subordinates || []);
+              if (fresh.stats) setStats(fresh.stats);
+            }
+          },
+        }),
       ]);
 
-      if (meRes.ok) {
-        const d = await meRes.json();
-        setCurrentUser(d.user);
+      if (meData?.user) {
+        setCurrentUser(meData.user);
       }
-      if (profileRes.ok) {
-        const pd = await profileRes.json();
+      if (pd?.user) {
         setProfileData(pd.user);
         setSubordinates(pd.subordinates || []);
         if (pd.stats) setStats(pd.stats);
         setName(pd.user.name || "");
         setPhone(pd.user.phone || "");
         setAvatarUrl(pd.user.avatar || "");
+      } else {
+        setLoadError("Could not load profile details. Please retry.");
       }
     } catch (e) {
       console.error(e);
+      setLoadError("Network error loading profile.");
     } finally {
       setLoading(false);
     }
@@ -236,10 +250,23 @@ export function ProfileView() {
     }
   };
 
-  if (loading || !currentUser || !profileData) {
+  if (loading) {
+    return <PageSkeleton cards={4} rows={5} />;
+  }
+
+  if (loadError || !currentUser || !profileData) {
     return (
-      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
-        <LoadingSpinner fullscreen message="Loading Executive Profile" subtext="Decrypting secure identity credentials and personal metrics" />
+      <div className="bg-white rounded-3xl p-10 border border-slate-200 text-center space-y-4 max-w-lg mx-auto my-12">
+        <p className="text-sm font-bold text-slate-800">{loadError || "Unable to load profile."}</p>
+        <button
+          onClick={() => {
+            setLoading(true);
+            fetchProfile(true);
+          }}
+          className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all"
+        >
+          Retry Loading Profile
+        </button>
       </div>
     );
   }

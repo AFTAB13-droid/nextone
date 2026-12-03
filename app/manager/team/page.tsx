@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import PortalShell from "@/components/layout/PortalShell";
-import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import PageSkeleton from "@/components/ui/PageSkeleton";
 import CreateTaskModal from "@/components/tasks/CreateTaskModal";
 import { UserProfileDrawer } from "@/components/users/UserProfileDrawer";
 import { getUserAvatar } from "@/lib/avatarHelper";
@@ -92,15 +92,7 @@ export default function ManagerTeamPage() {
   }, []);
 
   if (loading || !currentUser) {
-    return (
-      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
-        <LoadingSpinner
-          fullscreen
-          message="Loading Team Roster"
-          subtext="Fetching assigned team members, profiles, and delegated workloads"
-        />
-      </div>
-    );
+    return <PageSkeleton cards={4} rows={5} />;
   }
 
   // Calculate team-wide summary metrics

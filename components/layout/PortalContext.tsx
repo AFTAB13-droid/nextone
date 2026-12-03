@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import { AuthSession } from "@/lib/types";
 import { fastFetch } from "@/lib/fastFetch";
 import Sidebar from "./Sidebar";
@@ -12,7 +13,7 @@ import DesktopWakeBanner from "@/components/telemetry/DesktopWakeBanner";
 import PushNotificationBanner from "@/components/notifications/PushNotificationBanner";
 import InAppToastContainer from "@/components/notifications/InAppToastContainer";
 import FirstLoginWelcomeModal from "@/components/onboarding/FirstLoginWelcomeModal";
-import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import PageSkeleton from "@/components/ui/PageSkeleton";
 
 interface PortalContextValue {
   isInsideLayout: boolean;
@@ -31,6 +32,7 @@ export function usePortalContext() {
 }
 
 export function PersistentPortalLayout({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
   const [user, setUser] = useState<AuthSession | null>(null);
   const [title, setTitle] = useState<string>("Workspace");
   const [subtitle, setSubtitle] = useState<string | undefined>(undefined);
@@ -42,7 +44,11 @@ export function PersistentPortalLayout({ children }: { children: React.ReactNode
         if (fresh?.user) setUser(fresh.user);
       },
     }).then((data) => {
-      if (data?.user) setUser(data.user);
+      if (data?.user) {
+        setUser(data.user);
+      } else {
+        router.replace("/login");
+      }
     });
 
     const handleProfileUpdated = (e: Event) => {
@@ -67,8 +73,8 @@ export function PersistentPortalLayout({ children }: { children: React.ReactNode
 
   if (!user) {
     return (
-      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
-        <LoadingSpinner fullscreen message="Loading Nexton Workspace" subtext="Preparing your console" />
+      <div className="flex h-screen overflow-hidden bg-portal-pattern p-6">
+        <PageSkeleton cards={4} rows={5} />
       </div>
     );
   }

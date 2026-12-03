@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import PortalShell from "@/components/layout/PortalShell";
-import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import PageSkeleton from "@/components/ui/PageSkeleton";
 import QueryCard from "@/components/queries/QueryCard";
 import QueryModal from "@/components/queries/QueryModal";
 import { PriorityBadge, StatusBadge } from "@/components/ui/Badge";
@@ -64,11 +64,7 @@ export default function AdminQueriesPage() {
   }, []);
 
   if (loading || !currentUser) {
-    return (
-      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
-        <LoadingSpinner fullscreen message="Loading Query Resolution Center" subtext="Decrypting cross-hierarchy queries, escalations, and executive replies" />
-      </div>
-    );
+    return <PageSkeleton cards={4} rows={5} />;
   }
 
   // Segment queries by tab

@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import PortalShell from "@/components/layout/PortalShell";
-import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import PageSkeleton from "@/components/ui/PageSkeleton";
 import QueryCard from "@/components/queries/QueryCard";
 import QueryModal from "@/components/queries/QueryModal";
 import CreateQueryModal from "@/components/queries/CreateQueryModal";
@@ -158,15 +158,7 @@ export default function ManagerQueriesPage() {
   };
 
   if (loading || !currentUser) {
-    return (
-      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
-        <LoadingSpinner
-          fullscreen
-          message="Loading Team Queries"
-          subtext="Fetching subordinate queries, escalations, and executive inquiries"
-        />
-      </div>
-    );
+    return <PageSkeleton cards={4} rows={5} />;
   }
 
   return (

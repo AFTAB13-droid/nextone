@@ -32,6 +32,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "offline.html",
       "package.json",
       "icon.png",
       "icon.ico"

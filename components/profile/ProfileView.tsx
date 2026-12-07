@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import PortalShell from "@/components/layout/PortalShell";
-import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { ProfileSkeleton, PageShellSkeleton } from "@/components/ui/Skeleton";
+import { getCachedUser, setCachedUser } from "@/lib/clientCache";
 import { RoleBadge } from "@/components/ui/Badge";
 import { getUserAvatar } from "@/lib/avatarHelper";
 import { ImageCropperModal } from "@/components/profile/ImageCropperModal";
@@ -42,7 +43,7 @@ interface ProfileStats {
 }
 
 export function ProfileView() {
-  const [currentUser, setCurrentUser] = useState<AuthSession | null>(null);
+  const [currentUser, setCurrentUser] = useState<AuthSession | null>(() => getCachedUser());
   const [profileData, setProfileData] = useState<IUser | null>(null);
   const [subordinates, setSubordinates] = useState<IUser[]>([]);
   const [stats, setStats] = useState<ProfileStats>({
@@ -236,11 +237,19 @@ export function ProfileView() {
     }
   };
 
-  if (loading || !currentUser || !profileData) {
+  if (!currentUser) {
+    return <PageShellSkeleton />;
+  }
+
+  if (loading || !profileData) {
     return (
-      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
-        <LoadingSpinner fullscreen message="Loading Executive Profile" subtext="Decrypting secure identity credentials and personal metrics" />
-      </div>
+      <PortalShell
+        user={currentUser}
+        title="User Identity & Command Profile"
+        subtitle="Manage your personal credentials, account security, and telemetry overview"
+      >
+        <ProfileSkeleton />
+      </PortalShell>
     );
   }
 

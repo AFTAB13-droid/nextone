@@ -3,7 +3,8 @@
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import PortalShell from "@/components/layout/PortalShell";
-import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { StatCardsSkeleton, CardGridSkeleton, PageShellSkeleton } from "@/components/ui/Skeleton";
+import { getCachedUser, setCachedUser, getMemoryCache, setMemoryCache } from "@/lib/clientCache";
 import StatCard from "@/components/ui/StatCard";
 import CreateUserModal from "@/components/users/CreateUserModal";
 import AssignManagerModal from "@/components/users/AssignManagerModal";
@@ -31,11 +32,12 @@ import { AuthSession, IUser } from "@/lib/types";
 import Image from "next/image";
 
 export default function AdminTeamsPage() {
-  const [currentUser, setCurrentUser] = useState<AuthSession | null>(null);
-  const [users, setUsers] = useState<IUser[]>([]);
+  const cachedUsers = getMemoryCache<IUser[]>("admin_users_list");
+  const [currentUser, setCurrentUser] = useState<AuthSession | null>(() => getCachedUser());
+  const [users, setUsers] = useState<IUser[]>(() => cachedUsers || []);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedDepartment, setSelectedDepartment] = useState("all");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedUsers);
 
   // Modals & Drawers
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -55,10 +57,13 @@ export default function AdminTeamsPage() {
       if (meRes.ok) {
         const d = await meRes.json();
         setCurrentUser(d.user);
+        setCachedUser(d.user);
       }
       if (usersRes.ok) {
         const d = await usersRes.json();
-        setUsers(d.users || []);
+        const list = d.users || [];
+        setUsers(list);
+        setMemoryCache("admin_users_list", list);
       }
     } catch (e) {
       console.error(e);
@@ -129,15 +134,20 @@ export default function AdminTeamsPage() {
     setIsProfileDrawerOpen(true);
   };
 
-  if (loading || !currentUser) {
+  if (!currentUser) {
+    return <PageShellSkeleton />;
+  }
+
+  if (loading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-        <LoadingSpinner
-          fullscreen
-          message="Loading Organization Hierarchy"
-          subtext="Synchronizing company branches and supervisory lines"
-        />
-      </div>
+      <PortalShell
+        user={currentUser}
+        title="Teams & Organization Hierarchy"
+        subtitle="Complete managerial hierarchy, supervisory branches, and direct report allocations"
+      >
+        <StatCardsSkeleton count={4} />
+        <CardGridSkeleton count={6} cols={3} />
+      </PortalShell>
     );
   }
 

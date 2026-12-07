@@ -12,3 +12,7 @@ contextBridge.exposeInMainWorld("nextonDesktop", {
     return () => ipcRenderer.removeListener("app-tick", handler);
   },
 });
+
+contextBridge.exposeInMainWorld("nextonOffline", {
+  checkAndReload: () => ipcRenderer.invoke("check-and-reload"),
+});

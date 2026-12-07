@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
+import { clearCachedUser, setCachedUser } from "@/lib/clientCache";
 import {
   Layers,
   Lock,
@@ -87,6 +88,8 @@ export default function LoginPage() {
       }
 
       // Role-based routing
+      clearCachedUser();
+      setCachedUser(data.user);
       const role = data.user.role;
       if (role === "admin") router.push("/admin");
       else if (role === "manager") router.push("/manager");

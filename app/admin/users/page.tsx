@@ -3,7 +3,8 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import PortalShell from "@/components/layout/PortalShell";
-import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { StatCardsSkeleton, TableSkeleton, PageShellSkeleton } from "@/components/ui/Skeleton";
+import { getCachedUser, setCachedUser, getMemoryCache, setMemoryCache } from "@/lib/clientCache";
 import { RoleBadge } from "@/components/ui/Badge";
 import CreateUserModal from "@/components/users/CreateUserModal";
 import AssignManagerModal from "@/components/users/AssignManagerModal";
@@ -39,8 +40,9 @@ import { AuthSession, IUser } from "@/lib/types";
 import Image from "next/image";
 
 export default function AdminUsersPage() {
-  const [currentUser, setCurrentUser] = useState<AuthSession | null>(null);
-  const [users, setUsers] = useState<IUser[]>([]);
+  const cachedUsers = getMemoryCache<IUser[]>("admin_users_list");
+  const [currentUser, setCurrentUser] = useState<AuthSession | null>(() => getCachedUser());
+  const [users, setUsers] = useState<IUser[]>(() => cachedUsers || []);
   const [filterRole, setFilterRole] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [viewMode, setViewMode] = useState<"table" | "cards">("table");
@@ -61,7 +63,7 @@ export default function AdminUsersPage() {
     setIsManagerTeamAssignOpen(true);
   };
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedUsers);
 
   const fetchData = async () => {
     try {
@@ -72,10 +74,13 @@ export default function AdminUsersPage() {
       if (meRes.ok) {
         const d = await meRes.json();
         setCurrentUser(d.user);
+        setCachedUser(d.user);
       }
       if (usersRes.ok) {
         const d = await usersRes.json();
-        setUsers(d.users || []);
+        const list = d.users || [];
+        setUsers(list);
+        setMemoryCache("admin_users_list", list);
       }
     } catch (e) {
       console.error(e);
@@ -88,11 +93,20 @@ export default function AdminUsersPage() {
     fetchData();
   }, []);
 
-  if (loading || !currentUser) {
+  if (!currentUser) {
+    return <PageShellSkeleton />;
+  }
+
+  if (loading) {
     return (
-      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
-        <LoadingSpinner fullscreen message="Loading Organization & Hierarchy" subtext="Synchronizing company rosters and supervisory teams" />
-      </div>
+      <PortalShell
+        user={currentUser}
+        title="Organization & User Directory"
+        subtitle="Manage employee accounts, managerial teams, and reporting hierarchy"
+      >
+        <StatCardsSkeleton count={4} />
+        <TableSkeleton rows={6} cols={5} />
+      </PortalShell>
     );
   }
 

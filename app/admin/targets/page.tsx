@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect } from "react";
 import PortalShell from "@/components/layout/PortalShell";
-import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { StatCardsSkeleton, CardGridSkeleton, PageShellSkeleton } from "@/components/ui/Skeleton";
+import { getCachedUser, setCachedUser } from "@/lib/clientCache";
 import TargetCard from "@/components/targets/TargetCard";
 import StatCard from "@/components/ui/StatCard";
 import {
@@ -18,7 +19,7 @@ import {
 import { AuthSession, ITarget, IUser } from "@/lib/types";
 
 export default function AdminTargetsPage() {
-  const [currentUser, setCurrentUser] = useState<AuthSession | null>(null);
+  const [currentUser, setCurrentUser] = useState<AuthSession | null>(() => getCachedUser());
   const [targets, setTargets] = useState<ITarget[]>([]);
   const [managers, setManagers] = useState<IUser[]>([]);
   const [selectedDate, setSelectedDate] = useState<string>(
@@ -31,25 +32,26 @@ export default function AdminTargetsPage() {
   const fetchData = async () => {
     try {
       setRefreshing(true);
-      const [meRes, managersRes] = await Promise.all([
+      let url = `/api/targets?date=${selectedDate}`;
+      if (selectedManagerId !== "all") {
+        url += `&managerId=${selectedManagerId}`;
+      }
+
+      const [meRes, managersRes, targetsRes] = await Promise.all([
         fetch("/api/auth/me"),
         fetch("/api/users?role=manager"),
+        fetch(url),
       ]);
 
       if (meRes.ok) {
         const d = await meRes.json();
         setCurrentUser(d.user);
+        setCachedUser(d.user);
       }
       if (managersRes.ok) {
         const d = await managersRes.json();
         setManagers(d.users || []);
       }
-
-      let url = `/api/targets?date=${selectedDate}`;
-      if (selectedManagerId !== "all") {
-        url += `&managerId=${selectedManagerId}`;
-      }
-      const targetsRes = await fetch(url);
       if (targetsRes.ok) {
         const d = await targetsRes.json();
         setTargets(d.targets || []);
@@ -66,11 +68,20 @@ export default function AdminTargetsPage() {
     fetchData();
   }, [selectedDate, selectedManagerId]);
 
-  if (loading || !currentUser) {
+  if (!currentUser) {
+    return <PageShellSkeleton />;
+  }
+
+  if (loading) {
     return (
-      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
-        <LoadingSpinner fullscreen message="Loading Daily Targets" subtext="Aggregating performance goals, quota milestones, and completion logs" />
-      </div>
+      <PortalShell
+        user={currentUser}
+        title="Company-Wide Daily Targets"
+        subtitle="Track daily commitments, progress updates, and achievement rates across all teams"
+      >
+        <StatCardsSkeleton count={4} />
+        <CardGridSkeleton count={6} cols={2} />
+      </PortalShell>
     );
   }
 

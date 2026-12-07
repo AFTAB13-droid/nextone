@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import PortalShell from "@/components/layout/PortalShell";
-import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { StatCardsSkeleton, TableSkeleton, PageShellSkeleton } from "@/components/ui/Skeleton";
+import { getCachedUser, setCachedUser, getMemoryCache, setMemoryCache } from "@/lib/clientCache";
 import QueryCard from "@/components/queries/QueryCard";
 import QueryModal from "@/components/queries/QueryModal";
 import CreateQueryModal from "@/components/queries/CreateQueryModal";
@@ -38,8 +39,9 @@ const getEntityId = (entity: any): string => {
 };
 
 export default function ManagerQueriesPage() {
-  const [currentUser, setCurrentUser] = useState<AuthSession | null>(null);
-  const [queries, setQueries] = useState<IQuery[]>([]);
+  const cachedQueries = getMemoryCache<IQuery[]>("manager_queries_list");
+  const [currentUser, setCurrentUser] = useState<AuthSession | null>(() => getCachedUser());
+  const [queries, setQueries] = useState<IQuery[]>(() => cachedQueries || []);
   const [activeTab, setActiveTab] = useState<"fromTeam" | "toAdmin">("fromTeam");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
@@ -48,7 +50,7 @@ export default function ManagerQueriesPage() {
   const [selectedQuery, setSelectedQuery] = useState<IQuery | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedQueries);
 
   // Load saved view mode
   useEffect(() => {
@@ -80,10 +82,13 @@ export default function ManagerQueriesPage() {
       if (meRes.ok) {
         const d = await meRes.json();
         setCurrentUser(d.user);
+        setCachedUser(d.user);
       }
       if (queriesRes.ok) {
         const d = await queriesRes.json();
-        setQueries(d.queries || []);
+        const list = d.queries || [];
+        setQueries(list);
+        setMemoryCache("manager_queries_list", list);
       }
     } catch (e) {
       console.error(e);
@@ -157,15 +162,20 @@ export default function ManagerQueriesPage() {
     setIsModalOpen(true);
   };
 
-  if (loading || !currentUser) {
+  if (!currentUser) {
+    return <PageShellSkeleton />;
+  }
+
+  if (loading) {
     return (
-      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
-        <LoadingSpinner
-          fullscreen
-          message="Loading Team Queries"
-          subtext="Fetching subordinate queries, escalations, and executive inquiries"
-        />
-      </div>
+      <PortalShell
+        user={currentUser}
+        title="Team Queries & Escalation Desk"
+        subtitle="Respond to employee inquiries or escalate issues to leadership"
+      >
+        <StatCardsSkeleton count={4} />
+        <TableSkeleton rows={6} cols={5} />
+      </PortalShell>
     );
   }
 

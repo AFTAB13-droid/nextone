@@ -8,6 +8,7 @@ import { NotificationDrawer } from "@/components/notifications/NotificationDrawe
 import { RoleBadge } from "@/components/ui/Badge";
 import { AuthSession } from "@/lib/types";
 import { getUserAvatar } from "@/lib/avatarHelper";
+import { clearCachedUser } from "@/lib/clientCache";
 import Image from "next/image";
 
 interface HeaderProps {
@@ -85,6 +86,7 @@ export function Header({ user, title, subtitle }: HeaderProps) {
 
   const handleLogout = async () => {
     try {
+      clearCachedUser();
       await fetch("/api/auth/logout", { method: "POST" });
       router.push("/login");
       router.refresh();

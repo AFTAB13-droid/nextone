@@ -27,6 +27,7 @@ import {
   Laptop,
 } from "lucide-react";
 import LiveScreenMonitor from "@/components/telemetry/LiveScreenMonitor";
+import { TelemetrySkeleton } from "@/components/ui/Skeleton";
 
 interface UserTelemetryTabProps {
   user: IUser;
@@ -252,6 +253,10 @@ export function UserTelemetryTab({ user }: UserTelemetryTabProps) {
   };
 
   const live = summary?.currentLiveStatus;
+
+  if (loading && !summary) {
+    return <TelemetrySkeleton />;
+  }
 
   return (
     <div className="space-y-6">

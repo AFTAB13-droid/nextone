@@ -24,7 +24,7 @@ export async function POST(req: Request) {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
-      maxAge: 60 * 60 * 24 * 365 * 10, // Persistent until explicit logout
+      maxAge: 60 * 60 * 24 * 365, // 1 year persistent session until manual logout
       path: "/",
     });
 

@@ -9,6 +9,7 @@ const {
   Notification,
   nativeImage,
   session,
+  net,
 } = require("electron");
 const path = require("path");
 const { execFile } = require("child_process");
@@ -79,6 +80,14 @@ function createWindow() {
   });
 
   mainWindow.loadURL(NEXTON_URL);
+
+  // If startup fails due to no internet, show local offline.html instead of blank white screen
+  mainWindow.webContents.on("did-fail-load", (_event, errorCode, _errorDesc, validatedURL, isMainFrame) => {
+    if (!isMainFrame) return;
+    if (errorCode === -3) return; // Ignore ERR_ABORTED
+    if (validatedURL && validatedURL.startsWith("file://")) return;
+    mainWindow.loadFile(path.join(__dirname, "offline.html"));
+  });
 
   // Minimize to tray instead of closing completely
   mainWindow.on("close", (event) => {
@@ -308,6 +317,28 @@ app.whenReady().then(() => {
 
   ipcMain.on("set-user", (_event, user) => {
     currentUser = user;
+  });
+
+  // Check if internet & Nexton server are reachable, then reload workspace automatically
+  ipcMain.handle("check-and-reload", async () => {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4000);
+      const res = await net.fetch(NEXTON_URL, {
+        method: "HEAD",
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (res.ok || res.status < 500) {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.loadURL(NEXTON_URL);
+        }
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
   });
 
   app.on("activate", () => {

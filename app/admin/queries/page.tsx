@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect } from "react";
 import PortalShell from "@/components/layout/PortalShell";
-import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { StatCardsSkeleton, TableSkeleton, PageShellSkeleton } from "@/components/ui/Skeleton";
+import { getCachedUser, setCachedUser, getMemoryCache, setMemoryCache } from "@/lib/clientCache";
 import QueryCard from "@/components/queries/QueryCard";
 import QueryModal from "@/components/queries/QueryModal";
 import { PriorityBadge, StatusBadge } from "@/components/ui/Badge";
@@ -25,8 +26,9 @@ import { AuthSession, IQuery } from "@/lib/types";
 import Image from "next/image";
 
 export default function AdminQueriesPage() {
-  const [currentUser, setCurrentUser] = useState<AuthSession | null>(null);
-  const [queries, setQueries] = useState<IQuery[]>([]);
+  const cachedQueries = getMemoryCache<IQuery[]>("admin_queries_list");
+  const [currentUser, setCurrentUser] = useState<AuthSession | null>(() => getCachedUser());
+  const [queries, setQueries] = useState<IQuery[]>(() => cachedQueries || []);
   const [activeTab, setActiveTab] = useState<"employee_queries" | "manager_queries" | "all">(
     "employee_queries"
   );
@@ -36,7 +38,7 @@ export default function AdminQueriesPage() {
   const [viewMode, setViewMode] = useState<"table" | "cards">("table");
   const [selectedQuery, setSelectedQuery] = useState<IQuery | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedQueries);
 
   const fetchData = async () => {
     try {
@@ -47,10 +49,13 @@ export default function AdminQueriesPage() {
       if (meRes.ok) {
         const d = await meRes.json();
         setCurrentUser(d.user);
+        setCachedUser(d.user);
       }
       if (queriesRes.ok) {
         const d = await queriesRes.json();
-        setQueries(d.queries || []);
+        const list = d.queries || [];
+        setQueries(list);
+        setMemoryCache("admin_queries_list", list);
       }
     } catch (e) {
       console.error(e);
@@ -63,11 +68,20 @@ export default function AdminQueriesPage() {
     fetchData();
   }, []);
 
-  if (loading || !currentUser) {
+  if (!currentUser) {
+    return <PageShellSkeleton />;
+  }
+
+  if (loading) {
     return (
-      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
-        <LoadingSpinner fullscreen message="Loading Query Resolution Center" subtext="Decrypting cross-hierarchy queries, escalations, and executive replies" />
-      </div>
+      <PortalShell
+        user={currentUser}
+        title="Query Resolution Center"
+        subtitle="Review escalated issues, team inquiries, and leadership responses"
+      >
+        <StatCardsSkeleton count={4} />
+        <TableSkeleton rows={6} cols={5} />
+      </PortalShell>
     );
   }
 

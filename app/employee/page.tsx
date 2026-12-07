@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect } from "react";
 import PortalShell from "@/components/layout/PortalShell";
-import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { DashboardSkeleton, PageShellSkeleton } from "@/components/ui/Skeleton";
+import { getCachedUser, setCachedUser, getMemoryCache, setMemoryCache } from "@/lib/clientCache";
 import StatCard from "@/components/ui/StatCard";
 import TaskCard from "@/components/tasks/TaskCard";
 import TaskModal from "@/components/tasks/TaskModal";
@@ -25,15 +26,16 @@ import Link from "next/link";
 import Image from "next/image";
 
 export default function EmployeeDashboardPage() {
-  const [currentUser, setCurrentUser] = useState<AuthSession | null>(null);
-  const [tasks, setTasks] = useState<ITask[]>([]);
-  const [managerUser, setManagerUser] = useState<IUser | null>(null);
-  const [queries, setQueries] = useState<IQuery[]>([]);
+  const cachedDash = getMemoryCache<any>("employee_dash");
+  const [currentUser, setCurrentUser] = useState<AuthSession | null>(() => getCachedUser());
+  const [tasks, setTasks] = useState<ITask[]>(() => cachedDash?.tasks || []);
+  const [managerUser, setManagerUser] = useState<IUser | null>(() => cachedDash?.managerUser || null);
+  const [queries, setQueries] = useState<IQuery[]>(() => cachedDash?.queries || []);
   const [selectedTask, setSelectedTask] = useState<ITask | null>(null);
-  const [todayTarget, setTodayTarget] = useState<ITarget | null>(null);
+  const [todayTarget, setTodayTarget] = useState<ITarget | null>(() => cachedDash?.todayTarget || null);
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [isQueryModalOpen, setIsQueryModalOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedDash);
 
   const fetchData = async () => {
     try {
@@ -44,30 +46,46 @@ export default function EmployeeDashboardPage() {
         fetch("/api/targets"),
       ]);
 
+      let nextManager = managerUser;
+      let nextTasks = tasks;
+      let nextQueries = queries;
+      let nextTarget = todayTarget;
+
       if (meRes.ok) {
         const d = await meRes.json();
         setCurrentUser(d.user);
+        setCachedUser(d.user);
         if (d.user.managerId) {
           const mgrId = typeof d.user.managerId === "object" ? d.user.managerId._id : d.user.managerId;
           const uRes = await fetch(`/api/users/${mgrId}`);
           if (uRes.ok) {
             const ud = await uRes.json();
-            setManagerUser(ud.user);
+            nextManager = ud.user;
+            setManagerUser(nextManager);
           }
         }
       }
       if (tasksRes.ok) {
         const d = await tasksRes.json();
-        setTasks(d.tasks || []);
+        nextTasks = d.tasks || [];
+        setTasks(nextTasks);
       }
       if (queriesRes.ok) {
         const d = await queriesRes.json();
-        setQueries(d.queries || []);
+        nextQueries = d.queries || [];
+        setQueries(nextQueries);
       }
       if (targetRes.ok) {
         const d = await targetRes.json();
-        setTodayTarget(d.target || null);
+        nextTarget = d.target || null;
+        setTodayTarget(nextTarget);
       }
+      setMemoryCache("employee_dash", {
+        managerUser: nextManager,
+        tasks: nextTasks,
+        queries: nextQueries,
+        todayTarget: nextTarget,
+      });
     } catch (e) {
       console.error(e);
     } finally {
@@ -79,11 +97,19 @@ export default function EmployeeDashboardPage() {
     fetchData();
   }, []);
 
-  if (loading || !currentUser) {
+  if (!currentUser) {
+    return <PageShellSkeleton />;
+  }
+
+  if (loading) {
     return (
-      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
-        <LoadingSpinner fullscreen message="Loading Workspace" subtext="Syncing personal mission tasks, daily goals, and supervisor communications" />
-      </div>
+      <PortalShell
+        user={currentUser}
+        title="My Workspace"
+        subtitle="Manage your assigned deliverables, daily targets, and supervisor communication"
+      >
+        <DashboardSkeleton />
+      </PortalShell>
     );
   }
 

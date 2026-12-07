@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect } from "react";
 import PortalShell from "@/components/layout/PortalShell";
-import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { DashboardSkeleton, PageShellSkeleton } from "@/components/ui/Skeleton";
+import { getCachedUser, setCachedUser, getMemoryCache, setMemoryCache } from "@/lib/clientCache";
 import StatCard from "@/components/ui/StatCard";
 import TaskCard from "@/components/tasks/TaskCard";
 import TaskModal from "@/components/tasks/TaskModal";
@@ -25,25 +26,29 @@ import Link from "next/link";
 import Image from "next/image";
 
 export default function AdminDashboardPage() {
-  const [currentUser, setCurrentUser] = useState<AuthSession | null>(null);
-  const [tasks, setTasks] = useState<ITask[]>([]);
-  const [users, setUsers] = useState<IUser[]>([]);
-  const [queries, setQueries] = useState<IQuery[]>([]);
-  const [metrics, setMetrics] = useState({
-    total: 0,
-    pending: 0,
-    in_progress: 0,
-    in_review: 0,
-    completed: 0,
-    blocked: 0,
-    overdue: 0,
-    completionRate: 0,
-  });
+  const cachedDash = getMemoryCache<any>("admin_dash");
+  const [currentUser, setCurrentUser] = useState<AuthSession | null>(() => getCachedUser());
+  const [tasks, setTasks] = useState<ITask[]>(() => cachedDash?.tasks || []);
+  const [users, setUsers] = useState<IUser[]>(() => cachedDash?.users || []);
+  const [queries, setQueries] = useState<IQuery[]>(() => cachedDash?.queries || []);
+  const [metrics, setMetrics] = useState(
+    () =>
+      cachedDash?.metrics || {
+        total: 0,
+        pending: 0,
+        in_progress: 0,
+        in_review: 0,
+        completed: 0,
+        blocked: 0,
+        overdue: 0,
+        completionRate: 0,
+      }
+  );
   const [selectedTask, setSelectedTask] = useState<ITask | null>(null);
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [isCreateTaskOpen, setIsCreateTaskOpen] = useState(false);
   const [isCreateUserOpen, setIsCreateUserOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedDash);
 
   const fetchData = async () => {
     try {
@@ -55,26 +60,44 @@ export default function AdminDashboardPage() {
         fetch("/api/tasks/metrics"),
       ]);
 
+      let nextTasks = tasks;
+      let nextUsers = users;
+      let nextQueries = queries;
+      let nextMetrics = metrics;
+
       if (meRes.ok) {
         const d = await meRes.json();
         setCurrentUser(d.user);
+        setCachedUser(d.user);
       }
       if (tasksRes.ok) {
         const d = await tasksRes.json();
-        setTasks(d.tasks || []);
+        nextTasks = d.tasks || [];
+        setTasks(nextTasks);
       }
       if (usersRes.ok) {
         const d = await usersRes.json();
-        setUsers(d.users || []);
+        nextUsers = d.users || [];
+        setUsers(nextUsers);
       }
       if (queriesRes.ok) {
         const d = await queriesRes.json();
-        setQueries(d.queries || []);
+        nextQueries = d.queries || [];
+        setQueries(nextQueries);
       }
       if (metricsRes.ok) {
         const d = await metricsRes.json();
-        if (d.metrics) setMetrics(d.metrics);
+        if (d.metrics) {
+          nextMetrics = d.metrics;
+          setMetrics(nextMetrics);
+        }
       }
+      setMemoryCache("admin_dash", {
+        tasks: nextTasks,
+        users: nextUsers,
+        queries: nextQueries,
+        metrics: nextMetrics,
+      });
     } catch (e) {
       console.error(e);
     } finally {
@@ -86,11 +109,19 @@ export default function AdminDashboardPage() {
     fetchData();
   }, []);
 
-  if (loading || !currentUser) {
+  if (!currentUser) {
+    return <PageShellSkeleton />;
+  }
+
+  if (loading) {
     return (
-      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
-        <LoadingSpinner fullscreen message="Loading Executive Dashboard" subtext="Aggregating company metrics, operational KPIs, and active sprints" />
-      </div>
+      <PortalShell
+        user={currentUser}
+        title="Executive Overview"
+        subtitle="Organizational overview of team hierarchy, company deliverables, and approvals"
+      >
+        <DashboardSkeleton />
+      </PortalShell>
     );
   }
 

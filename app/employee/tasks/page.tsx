@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import PortalShell from "@/components/layout/PortalShell";
-import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { StatCardsSkeleton, TableSkeleton, PageShellSkeleton } from "@/components/ui/Skeleton";
+import { getCachedUser, setCachedUser, getMemoryCache, setMemoryCache } from "@/lib/clientCache";
 import TaskCard from "@/components/tasks/TaskCard";
 import TaskModal from "@/components/tasks/TaskModal";
 import StatCard from "@/components/ui/StatCard";
@@ -27,8 +28,9 @@ import {
 import { AuthSession, ITask } from "@/lib/types";
 
 export default function EmployeeTasksPage() {
-  const [currentUser, setCurrentUser] = useState<AuthSession | null>(null);
-  const [tasks, setTasks] = useState<ITask[]>([]);
+  const cachedTasks = getMemoryCache<ITask[]>("employee_tasks_list");
+  const [currentUser, setCurrentUser] = useState<AuthSession | null>(() => getCachedUser());
+  const [tasks, setTasks] = useState<ITask[]>(() => cachedTasks || []);
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [priorityFilter, setPriorityFilter] = useState<string>("all");
   const [quickFilter, setQuickFilter] = useState<"all" | "active" | "review" | "overdue" | "completed">("all");
@@ -37,7 +39,7 @@ export default function EmployeeTasksPage() {
   const [viewMode, setViewMode] = useState<"table" | "cards">("table");
   const [selectedTask, setSelectedTask] = useState<ITask | null>(null);
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedTasks);
 
   // Load saved view mode from localStorage
   useEffect(() => {
@@ -69,10 +71,13 @@ export default function EmployeeTasksPage() {
       if (meRes.ok) {
         const d = await meRes.json();
         setCurrentUser(d.user);
+        setCachedUser(d.user);
       }
       if (tasksRes.ok) {
         const d = await tasksRes.json();
-        setTasks(d.tasks || []);
+        const list = d.tasks || [];
+        setTasks(list);
+        setMemoryCache("employee_tasks_list", list);
       }
     } catch (e) {
       console.error(e);
@@ -146,11 +151,20 @@ export default function EmployeeTasksPage() {
     setIsTaskModalOpen(true);
   };
 
-  if (loading || !currentUser) {
+  if (!currentUser) {
+    return <PageShellSkeleton />;
+  }
+
+  if (loading) {
     return (
-      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
-        <LoadingSpinner fullscreen message="Loading Assigned Tasks" subtext="Fetching assigned sprint objectives and task deliverables" />
-      </div>
+      <PortalShell
+        user={currentUser}
+        title="My Deliverables & Tasks"
+        subtitle="Click any task to update progress, submit deliverables for manager review, or participate in discussions"
+      >
+        <StatCardsSkeleton count={4} />
+        <TableSkeleton rows={5} cols={5} />
+      </PortalShell>
     );
   }
 

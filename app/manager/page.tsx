@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect } from "react";
 import PortalShell from "@/components/layout/PortalShell";
-import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { DashboardSkeleton, PageShellSkeleton } from "@/components/ui/Skeleton";
+import { getCachedUser, setCachedUser, getMemoryCache, setMemoryCache } from "@/lib/clientCache";
 import StatCard from "@/components/ui/StatCard";
 import TaskCard from "@/components/tasks/TaskCard";
 import TaskModal from "@/components/tasks/TaskModal";
@@ -24,15 +25,16 @@ import Link from "next/link";
 import Image from "next/image";
 
 export default function ManagerDashboardPage() {
-  const [currentUser, setCurrentUser] = useState<AuthSession | null>(null);
-  const [tasks, setTasks] = useState<ITask[]>([]);
-  const [teamMembers, setTeamMembers] = useState<IUser[]>([]);
-  const [queries, setQueries] = useState<IQuery[]>([]);
+  const cachedDash = getMemoryCache<any>("manager_dash");
+  const [currentUser, setCurrentUser] = useState<AuthSession | null>(() => getCachedUser());
+  const [tasks, setTasks] = useState<ITask[]>(() => cachedDash?.tasks || []);
+  const [teamMembers, setTeamMembers] = useState<IUser[]>(() => cachedDash?.teamMembers || []);
+  const [queries, setQueries] = useState<IQuery[]>(() => cachedDash?.queries || []);
   const [selectedTask, setSelectedTask] = useState<ITask | null>(null);
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [isCreateTaskOpen, setIsCreateTaskOpen] = useState(false);
   const [isCreateQueryOpen, setIsCreateQueryOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedDash);
 
   const fetchData = async () => {
     try {
@@ -43,22 +45,35 @@ export default function ManagerDashboardPage() {
         fetch("/api/queries"),
       ]);
 
+      let nextTasks = tasks;
+      let nextTeam = teamMembers;
+      let nextQueries = queries;
+
       if (meRes.ok) {
         const d = await meRes.json();
         setCurrentUser(d.user);
+        setCachedUser(d.user);
       }
       if (tasksRes.ok) {
         const d = await tasksRes.json();
-        setTasks(d.tasks || []);
+        nextTasks = d.tasks || [];
+        setTasks(nextTasks);
       }
       if (teamRes.ok) {
         const d = await teamRes.json();
-        setTeamMembers(d.users || []);
+        nextTeam = d.users || [];
+        setTeamMembers(nextTeam);
       }
       if (queriesRes.ok) {
         const d = await queriesRes.json();
-        setQueries(d.queries || []);
+        nextQueries = d.queries || [];
+        setQueries(nextQueries);
       }
+      setMemoryCache("manager_dash", {
+        tasks: nextTasks,
+        teamMembers: nextTeam,
+        queries: nextQueries,
+      });
     } catch (e) {
       console.error(e);
     } finally {
@@ -70,11 +85,19 @@ export default function ManagerDashboardPage() {
     fetchData();
   }, []);
 
-  if (loading || !currentUser) {
+  if (!currentUser) {
+    return <PageShellSkeleton />;
+  }
+
+  if (loading) {
     return (
-      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
-        <LoadingSpinner fullscreen message="Loading Manager Overview" subtext="Syncing team delegation pipelines, live targets, and subordinate metrics" />
-      </div>
+      <PortalShell
+        user={currentUser}
+        title="Manager Operations Hub"
+        subtitle="Track Admin directives, delegate work to your team, and resolve inquiries"
+      >
+        <DashboardSkeleton />
+      </PortalShell>
     );
   }
 

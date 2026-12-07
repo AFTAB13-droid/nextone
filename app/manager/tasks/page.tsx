@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import PortalShell from "@/components/layout/PortalShell";
-import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { StatCardsSkeleton, CardGridSkeleton, PageShellSkeleton } from "@/components/ui/Skeleton";
+import { getCachedUser, setCachedUser, getMemoryCache, setMemoryCache } from "@/lib/clientCache";
 import TaskCard from "@/components/tasks/TaskCard";
 import TaskModal from "@/components/tasks/TaskModal";
 import CreateTaskModal from "@/components/tasks/CreateTaskModal";
@@ -41,8 +42,9 @@ const getEntityId = (entity: any): string => {
 };
 
 export default function ManagerTasksPage() {
-  const [currentUser, setCurrentUser] = useState<AuthSession | null>(null);
-  const [tasks, setTasks] = useState<ITask[]>([]);
+  const cachedTasks = getMemoryCache<ITask[]>("manager_tasks_list");
+  const [currentUser, setCurrentUser] = useState<AuthSession | null>(() => getCachedUser());
+  const [tasks, setTasks] = useState<ITask[]>(() => cachedTasks || []);
   const [activeTab, setActiveTab] = useState<"delegated" | "assignedToMe" | "all">("delegated");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [priorityFilter, setPriorityFilter] = useState<string>("all");
@@ -52,7 +54,7 @@ export default function ManagerTasksPage() {
   const [selectedTask, setSelectedTask] = useState<ITask | null>(null);
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedTasks);
 
   // Load saved view mode from localStorage
   useEffect(() => {
@@ -84,10 +86,13 @@ export default function ManagerTasksPage() {
       if (meRes.ok) {
         const d = await meRes.json();
         setCurrentUser(d.user);
+        setCachedUser(d.user);
       }
       if (tasksRes.ok) {
         const d = await tasksRes.json();
-        setTasks(d.tasks || []);
+        const list = d.tasks || [];
+        setTasks(list);
+        setMemoryCache("manager_tasks_list", list);
       }
     } catch (e) {
       console.error(e);
@@ -164,15 +169,20 @@ export default function ManagerTasksPage() {
     setIsTaskModalOpen(true);
   };
 
-  if (loading || !currentUser) {
+  if (!currentUser) {
+    return <PageShellSkeleton />;
+  }
+
+  if (loading) {
     return (
-      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
-        <LoadingSpinner
-          fullscreen
-          message="Loading Tasks & Delegation"
-          subtext="Fetching assigned sprint tasks, deliverables, and team delegation board"
-        />
-      </div>
+      <PortalShell
+        user={currentUser}
+        title="Tasks & Delegation Board"
+        subtitle="Manage Admin directives, delegate subtasks to your team, and review submissions"
+      >
+        <StatCardsSkeleton count={4} />
+        <CardGridSkeleton count={6} cols={3} />
+      </PortalShell>
     );
   }
 

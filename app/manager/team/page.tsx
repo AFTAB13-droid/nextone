@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect } from "react";
 import PortalShell from "@/components/layout/PortalShell";
-import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { StatCardsSkeleton, CardGridSkeleton, PageShellSkeleton } from "@/components/ui/Skeleton";
+import { getCachedUser, setCachedUser } from "@/lib/clientCache";
 import CreateTaskModal from "@/components/tasks/CreateTaskModal";
 import { UserProfileDrawer } from "@/components/users/UserProfileDrawer";
 import { getUserAvatar } from "@/lib/avatarHelper";
@@ -31,7 +32,7 @@ import { AuthSession, IUser, ITask } from "@/lib/types";
 import Image from "next/image";
 
 export default function ManagerTeamPage() {
-  const [currentUser, setCurrentUser] = useState<AuthSession | null>(null);
+  const [currentUser, setCurrentUser] = useState<AuthSession | null>(() => getCachedUser());
   const [teamMembers, setTeamMembers] = useState<IUser[]>([]);
   const [tasks, setTasks] = useState<ITask[]>([]);
   const [isCreateTaskOpen, setIsCreateTaskOpen] = useState(false);
@@ -71,6 +72,7 @@ export default function ManagerTeamPage() {
       if (meRes.ok) {
         const d = await meRes.json();
         setCurrentUser(d.user);
+        setCachedUser(d.user);
       }
       if (teamRes.ok) {
         const d = await teamRes.json();
@@ -91,15 +93,20 @@ export default function ManagerTeamPage() {
     fetchData();
   }, []);
 
-  if (loading || !currentUser) {
+  if (!currentUser) {
+    return <PageShellSkeleton />;
+  }
+
+  if (loading) {
     return (
-      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
-        <LoadingSpinner
-          fullscreen
-          message="Loading Team Roster"
-          subtext="Fetching assigned team members, profiles, and delegated workloads"
-        />
-      </div>
+      <PortalShell
+        user={currentUser}
+        title="My Team Roster"
+        subtitle="View your direct reports, active workloads, and assign deliverables"
+      >
+        <StatCardsSkeleton count={4} />
+        <CardGridSkeleton count={6} cols={3} />
+      </PortalShell>
     );
   }
 

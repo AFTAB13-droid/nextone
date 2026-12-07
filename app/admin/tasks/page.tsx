@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect } from "react";
 import PortalShell from "@/components/layout/PortalShell";
-import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { StatCardsSkeleton, TableSkeleton, PageShellSkeleton } from "@/components/ui/Skeleton";
+import { getCachedUser, setCachedUser, getMemoryCache, setMemoryCache } from "@/lib/clientCache";
 import TaskCard from "@/components/tasks/TaskCard";
 import TaskModal from "@/components/tasks/TaskModal";
 import CreateTaskModal from "@/components/tasks/CreateTaskModal";
@@ -29,8 +30,9 @@ import { AuthSession, ITask } from "@/lib/types";
 import Image from "next/image";
 
 export default function AdminTasksPage() {
-  const [currentUser, setCurrentUser] = useState<AuthSession | null>(null);
-  const [tasks, setTasks] = useState<ITask[]>([]);
+  const cachedTasks = getMemoryCache<ITask[]>("admin_tasks_list");
+  const [currentUser, setCurrentUser] = useState<AuthSession | null>(() => getCachedUser());
+  const [tasks, setTasks] = useState<ITask[]>(() => cachedTasks || []);
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [priorityFilter, setPriorityFilter] = useState<string>("all");
   const [search, setSearch] = useState<string>("");
@@ -38,7 +40,7 @@ export default function AdminTasksPage() {
   const [selectedTask, setSelectedTask] = useState<ITask | null>(null);
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedTasks);
 
   const fetchData = async () => {
     try {
@@ -49,10 +51,13 @@ export default function AdminTasksPage() {
       if (meRes.ok) {
         const d = await meRes.json();
         setCurrentUser(d.user);
+        setCachedUser(d.user);
       }
       if (tasksRes.ok) {
         const d = await tasksRes.json();
-        setTasks(d.tasks || []);
+        const list = d.tasks || [];
+        setTasks(list);
+        setMemoryCache("admin_tasks_list", list);
       }
     } catch (e) {
       console.error(e);
@@ -65,11 +70,20 @@ export default function AdminTasksPage() {
     fetchData();
   }, []);
 
-  if (loading || !currentUser) {
+  if (!currentUser) {
+    return <PageShellSkeleton />;
+  }
+
+  if (loading) {
     return (
-      <div className="min-h-screen bg-portal-pattern flex items-center justify-center">
-        <LoadingSpinner fullscreen message="Loading Master Task Board" subtext="Fetching company missions, sprint milestones, and progress telemetry" />
-      </div>
+      <PortalShell
+        user={currentUser}
+        title="Master Task Board"
+        subtitle="Create, track, and verify organizational deliverables across all teams"
+      >
+        <StatCardsSkeleton count={4} />
+        <TableSkeleton rows={6} cols={5} />
+      </PortalShell>
     );
   }
 

@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import PortalShell from "@/components/layout/PortalShell";
-import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { StatCardsSkeleton, CardGridSkeleton, PageShellSkeleton } from "@/components/ui/Skeleton";
+import { getCachedUser, setCachedUser } from "@/lib/clientCache";
 import TodayTargetEditor from "@/components/targets/TodayTargetEditor";
 import TargetCard from "@/components/targets/TargetCard";
 import StatCard from "@/components/ui/StatCard";
@@ -17,7 +18,7 @@ import {
 import { AuthSession, ITarget } from "@/lib/types";
 
 export default function EmployeeTargetsPage() {
-  const [currentUser, setCurrentUser] = useState<AuthSession | null>(null);
+  const [currentUser, setCurrentUser] = useState<AuthSession | null>(() => getCachedUser());
   const [todayTarget, setTodayTarget] = useState<ITarget | null>(null);
   const [history, setHistory] = useState<ITarget[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -35,6 +36,7 @@ export default function EmployeeTargetsPage() {
       if (meRes.ok) {
         const d = await meRes.json();
         setCurrentUser(d.user);
+        setCachedUser(d.user);
       }
       if (todayRes.ok) {
         const d = await todayRes.json();
@@ -99,15 +101,20 @@ export default function EmployeeTargetsPage() {
       : "indigo"
     : "rose";
 
-  if (loading || !currentUser) {
+  if (!currentUser) {
+    return <PageShellSkeleton />;
+  }
+
+  if (loading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-        <LoadingSpinner
-          fullscreen
-          message="Loading Daily Targets"
-          subtext="Fetching milestone objectives and commitment logs"
-        />
-      </div>
+      <PortalShell
+        user={currentUser}
+        title="Daily Targets & Commitments"
+        subtitle="Define what you will deliver today, log progress updates, and collaborate with your manager"
+      >
+        <StatCardsSkeleton count={4} />
+        <CardGridSkeleton count={3} cols={3} />
+      </PortalShell>
     );
   }
 

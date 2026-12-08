@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
-import Ably from "ably";
+import type Ably from "ably";
+import { BaseRealtime, WebSocketTransport, XHRPolling, FetchRequest } from "ably/modular";
 import { AuthSession, ITask } from "@/lib/types";
 import { getUserAvatar } from "@/lib/avatarHelper";
 import { RoleBadge } from "@/components/ui/Badge";
@@ -112,7 +113,7 @@ export function ChatWorkspace({ currentUser, initialConversationId }: ChatWorksp
 
   // Real-Time Ably + Auto-Fallback
   const [realtimeMode, setRealtimeMode] = useState<"ably" | "fallback">("fallback");
-  const ablyRef = useRef<Ably.Realtime | null>(null);
+  const ablyRef = useRef<BaseRealtime | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lastSyncRef = useRef<string>(new Date().toISOString());
@@ -214,9 +215,10 @@ export function ChatWorkspace({ currentUser, initialConversationId }: ChatWorksp
     if (!uid || typeof window === "undefined") return;
 
     let mounted = true;
-    const client = new Ably.Realtime({
+    const client = new BaseRealtime({
       authUrl: "/api/chat/ably-token",
       autoConnect: true,
+      plugins: { WebSocketTransport, XHRPolling, FetchRequest },
     });
     ablyRef.current = client;
 

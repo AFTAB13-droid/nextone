@@ -1,0 +1,70 @@
+name: Build & Publish Desktop Installer
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release-desktop:
+    if: "!startsWith(github.event.head_commit.message, 'chore(release):')"
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Auto-bump patch version
+        id: bump
+        shell: bash
+        run: |
+          NEW_VERSION=$(node -e '
+            const fs = require("fs");
+            const rootPkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const deskPkg = JSON.parse(fs.readFileSync("desktop/package.json", "utf8"));
+            const parts = (rootPkg.version || "1.13.1").split(".").map(Number);
+            parts[2] = (parts[2] || 0) + 1;
+            const next = parts.join(".");
+            rootPkg.version = next;
+            deskPkg.version = next;
+            fs.writeFileSync("package.json", JSON.stringify(rootPkg, null, 2) + "\n");
+            fs.writeFileSync("desktop/package.json", JSON.stringify(deskPkg, null, 2) + "\n");
+            console.log(next);
+          ')
+          echo "version=$NEW_VERSION" >> "$GITHUB_OUTPUT"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add package.json desktop/package.json
+          git commit -m "chore(release): v$NEW_VERSION"
+          git push origin main
+
+      - name: Install root S3 SDK for R2 upload
+        run: npm install --no-save @aws-sdk/client-s3
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm install
+
+      - name: Build Windows .exe installer
+        working-directory: desktop
+        run: npm run dist:win
+
+      - name: Upload installer to Cloudflare R2
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL }}
+        run: node scripts/upload-desktop-release.mjs

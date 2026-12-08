@@ -421,10 +421,18 @@ export default function LoginPage() {
               </button>
             </form>
 
-            {/* Policy Notice */}
-            <div className="relative z-10 pt-2 text-center text-xs text-slate-400 border-t border-slate-100 flex items-center justify-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-indigo-500 shrink-0" />
-              <span>Accounts are provisioned by your system administrator</span>
+            {/* Policy Notice & Desktop Download */}
+            <div className="relative z-10 pt-3 text-center text-xs text-slate-400 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-indigo-500 shrink-0" />
+                <span>Accounts are provisioned by your system administrator</span>
+              </span>
+              <a
+                href="/download"
+                className="font-bold text-indigo-600 hover:text-indigo-700 hover:underline shrink-0"
+              >
+                Download Desktop App (.exe) →
+              </a>
             </div>
           </div>
         </div>

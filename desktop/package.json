@@ -1,6 +1,6 @@
 {
   "name": "nexton-desktop",
-  "version": "1.0.0",
+  "version": "1.13.1",
   "description": "Nexton Enterprise Desktop Software with Live Screen & App Telemetry",
   "main": "main.js",
   "scripts": {

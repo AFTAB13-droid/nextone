@@ -29,6 +29,7 @@ import {
   MessageSquare,
 } from "lucide-react";
 import { UserRole, AuthSession } from "@/lib/types";
+import pkg from "@/package.json";
 import { getUserAvatar } from "@/lib/avatarHelper";
 import { RoleBadge } from "@/components/ui/Badge";
 import InstallPWA from "@/components/ui/InstallPWA";
@@ -514,15 +515,21 @@ export function Sidebar({ role, user }: SidebarProps) {
               </div>
             </Link>
 
-            {/* System Telemetry Bar (Essential black/slate accents) */}
+            {/* System Telemetry Bar & Version */}
             <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 px-1 pt-0.5">
-              <span className="flex items-center gap-1.5">
+              <Link
+                href="/download"
+                className="flex items-center gap-1.5 hover:text-indigo-600 transition-colors"
+                title="Download Windows Desktop App"
+              >
                 <Activity className="w-3 h-3 text-emerald-500 animate-pulse" />
-                <span className="text-slate-600 font-medium">99.98% Latency 18ms</span>
-              </span>
+                <span className="text-slate-600 font-semibold hover:text-indigo-600">
+                  Desktop App
+                </span>
+              </Link>
               <span className="flex items-center gap-1 text-[9px] font-mono px-1.5 py-0.5 rounded bg-slate-900 text-white font-bold shadow-xs">
                 <ShieldCheck className="w-3 h-3 text-emerald-400" />
-                AES-256
+                v{pkg.version}
               </span>
             </div>
           </div>

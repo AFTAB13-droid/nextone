@@ -1,8 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
-import type Ably from "ably";
-import { BaseRealtime, WebSocketTransport, XHRPolling, FetchRequest } from "ably/modular";
+import Ably from "ably";
 import { AuthSession, ITask } from "@/lib/types";
 import { getUserAvatar } from "@/lib/avatarHelper";
 import { RoleBadge } from "@/components/ui/Badge";
@@ -113,7 +112,7 @@ export function ChatWorkspace({ currentUser, initialConversationId }: ChatWorksp
 
   // Real-Time Ably + Auto-Fallback
   const [realtimeMode, setRealtimeMode] = useState<"ably" | "fallback">("fallback");
-  const ablyRef = useRef<BaseRealtime | null>(null);
+  const ablyRef = useRef<Ably.Realtime | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lastSyncRef = useRef<string>(new Date().toISOString());
@@ -215,10 +214,9 @@ export function ChatWorkspace({ currentUser, initialConversationId }: ChatWorksp
     if (!uid || typeof window === "undefined") return;
 
     let mounted = true;
-    const client = new BaseRealtime({
+    const client = new Ably.Realtime({
       authUrl: "/api/chat/ably-token",
       autoConnect: true,
-      plugins: { WebSocketTransport, XHRPolling, FetchRequest },
     });
     ablyRef.current = client;
 
@@ -256,12 +254,12 @@ export function ChatWorkspace({ currentUser, initialConversationId }: ChatWorksp
     if (!activeConvId) return;
 
     const client = ablyRef.current;
-    let channel: Ably.RealtimeChannel | null = null;
+    let channel: Ably.Types.RealtimeChannelCallbacks | null = null;
 
     if (client) {
       channel = client.channels.get(`chat:${activeConvId}`);
 
-      channel.subscribe("new-message", (msg) => {
+      channel.subscribe("new-message", (msg: Ably.Types.Message) => {
         const incoming = msg.data;
         if (!incoming?._id) return;
         setMessages((prev) => {
@@ -275,13 +273,13 @@ export function ChatWorkspace({ currentUser, initialConversationId }: ChatWorksp
         loadConversations();
       });
 
-      channel.subscribe("message-updated", (msg) => {
+      channel.subscribe("message-updated", (msg: Ably.Types.Message) => {
         const updated = msg.data;
         if (!updated?._id) return;
         setMessages((prev) => prev.map((m) => (m._id === updated._id ? updated : m)));
       });
 
-      channel.subscribe("message-deleted", (msg) => {
+      channel.subscribe("message-deleted", (msg: Ably.Types.Message) => {
         const { messageId, message } = msg.data || {};
         if (!messageId) return;
         setMessages((prev) =>
@@ -289,7 +287,7 @@ export function ChatWorkspace({ currentUser, initialConversationId }: ChatWorksp
         );
       });
 
-      channel.subscribe("messages-read", (msg) => {
+      channel.subscribe("messages-read", (msg: Ably.Types.Message) => {
         const { readerId } = msg.data || {};
         if (!readerId) return;
         setMessages((prev) =>
@@ -301,7 +299,7 @@ export function ChatWorkspace({ currentUser, initialConversationId }: ChatWorksp
         );
       });
 
-      channel.subscribe("pin-updated", (msg) => {
+      channel.subscribe("pin-updated", (msg: Ably.Types.Message) => {
         const { pinnedMessageIds } = msg.data || {};
         setConversations((prev) =>
           prev.map((c) => (c._id === activeConvId ? { ...c, pinnedMessageIds } : c))

@@ -13,7 +13,7 @@
     "@aws-sdk/client-s3": "^3.1186.0",
     "@aws-sdk/s3-request-presigner": "^3.1186.0",
     "@types/nodemailer": "^8.0.2",
-    "ably": "^2.30.0",
+    "ably": "^1.2.48",
     "bcryptjs": "^2.4.3",
     "canvas-confetti": "^1.9.4",
     "clsx": "^2.1.1",

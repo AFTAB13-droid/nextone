@@ -81,10 +81,15 @@ self.addEventListener('notificationclick', (event) => {
   const urlToOpen = event.notification.data?.click_action || '/';
   
   event.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (windowClients) => {
       for (let i = 0; i < windowClients.length; i++) {
         const client = windowClients[i];
         if ('focus' in client) {
+          if (urlToOpen && urlToOpen !== '/' && 'navigate' in client) {
+            try {
+              await client.navigate(urlToOpen);
+            } catch {}
+          }
           return client.focus();
         }
       }

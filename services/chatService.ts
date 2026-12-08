@@ -84,15 +84,17 @@ export class ChatService {
 
       const convTitle = conv.type === "group" ? conv.name || "Group Chat" : senderName;
       await Promise.all(
-        notifyIds.map((uid) =>
-          NotificationService.createNotification(
+        notifyIds.map(async (uid) => {
+          const u = await User.findById(uid).select("role").lean();
+          const rolePrefix = u?.role || "employee";
+          return NotificationService.createNotification(
             uid,
             `New message from ${convTitle}`,
             `${senderName}: ${preview.slice(0, 90)}`,
-            `/chat?c=${conv._id}`,
+            `/${rolePrefix}/chat?c=${conv._id}`,
             "system"
-          ).catch(() => {})
-        )
+          ).catch(() => {});
+        })
       );
     }
 
@@ -545,6 +547,55 @@ export class ChatService {
       });
       return { success: true, mode: "me", messageId };
     }
+  }
+
+  static async bulkDeleteMessages(
+    actor: AuthSession,
+    messageIds: string[],
+    mode: "me" | "everyone"
+  ) {
+    await connectDB();
+    const uniqueIds = Array.from(new Set(messageIds.filter(Boolean)));
+    if (uniqueIds.length === 0) return { success: true, mode, deletedIds: [] as string[] };
+
+    if (mode === "me") {
+      await ChatMessage.updateMany(
+        { _id: { $in: uniqueIds } },
+        { $addToSet: { deletedFor: actor.userId } }
+      );
+      return { success: true, mode: "me", deletedIds: uniqueIds };
+    }
+
+    const filter: Record<string, unknown> = { _id: { $in: uniqueIds } };
+    if (actor.role !== "admin") {
+      filter.senderId = actor.userId;
+    }
+
+    const eligibleMsgs = await ChatMessage.find(filter).select("_id conversationId").lean();
+    const eligibleIds = eligibleMsgs.map((m) => m._id.toString());
+    if (eligibleIds.length === 0) {
+      throw new Error("No selected messages can be deleted for everyone");
+    }
+
+    await ChatMessage.updateMany(
+      { _id: { $in: eligibleIds } },
+      {
+        $set: { deletedForEveryone: true, text: "", isDispatched: true },
+        $unset: { media: 1 },
+      }
+    );
+
+    const convIds = Array.from(new Set(eligibleMsgs.map((m) => m.conversationId.toString())));
+    await Promise.all(
+      convIds.map((cid) =>
+        publishChatEvent(`chat:${cid}`, "messages-bulk-deleted", {
+          messageIds: eligibleIds,
+          mode: "everyone",
+        })
+      )
+    );
+
+    return { success: true, mode: "everyone", deletedIds: eligibleIds };
   }
 
   static async togglePinMessage(actor: AuthSession, messageId: string) {

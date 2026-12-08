@@ -36,6 +36,11 @@ import {
   FileCheck2,
   CalendarClock,
   Loader2,
+  CheckSquare,
+  FolderOpen,
+  Image as ImageIcon,
+  Check,
+  ExternalLink,
 } from "lucide-react";
 import Image from "next/image";
 
@@ -109,6 +114,11 @@ export function ChatWorkspace({ currentUser, initialConversationId }: ChatWorksp
   const [openMenuMsgId, setOpenMenuMsgId] = useState<string | null>(null);
   const [decisionReasonMap, setDecisionReasonMap] = useState<Record<string, string>>({});
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+
+  // Multi-Select Delete & Media/Saved Drawer
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedMsgIds, setSelectedMsgIds] = useState<string[]>([]);
+  const [infoDrawerTab, setInfoDrawerTab] = useState<"saved" | "media" | "files" | null>(null);
 
   // Real-Time Ably + Auto-Fallback
   const [realtimeMode, setRealtimeMode] = useState<"ably" | "fallback">("fallback");
@@ -237,6 +247,9 @@ export function ChatWorkspace({ currentUser, initialConversationId }: ChatWorksp
     const userChannel = client.channels.get(`user:${uid}`);
     userChannel.subscribe("inbox-update", () => {
       loadConversations();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("chat-unread-updated"));
+      }
     });
 
     return () => {
@@ -284,6 +297,19 @@ export function ChatWorkspace({ currentUser, initialConversationId }: ChatWorksp
         if (!messageId) return;
         setMessages((prev) =>
           prev.map((m) => (m._id === messageId ? message || { ...m, deletedForEveryone: true } : m))
+        );
+      });
+
+      channel.subscribe("messages-bulk-deleted", (msg: Ably.Types.Message) => {
+        const { messageIds } = msg.data || {};
+        if (!Array.isArray(messageIds) || messageIds.length === 0) return;
+        const idSet = new Set(messageIds);
+        setMessages((prev) =>
+          prev.map((m) =>
+            idSet.has(m._id)
+              ? { ...m, deletedForEveryone: true, text: "", media: undefined }
+              : m
+          )
         );
       });
 
@@ -619,6 +645,47 @@ export function ChatWorkspace({ currentUser, initialConversationId }: ChatWorksp
     }
   };
 
+  const toggleSelectMsg = (msgId: string) => {
+    setSelectedMsgIds((prev) =>
+      prev.includes(msgId) ? prev.filter((id) => id !== msgId) : [...prev, msgId]
+    );
+  };
+
+  const handleBulkDelete = async (mode: "me" | "everyone") => {
+    if (selectedMsgIds.length === 0) return;
+    const prevMsgs = messages;
+    const idSet = new Set(selectedMsgIds);
+
+    if (mode === "me") {
+      setMessages((prev) => prev.filter((m) => !idSet.has(m._id)));
+    } else {
+      setMessages((prev) =>
+        prev.map((m) => {
+          if (!idSet.has(m._id)) return m;
+          const canDel = getId(m.senderId) === uid || currentUser.role === "admin";
+          return canDel
+            ? { ...m, deletedForEveryone: true, text: "", media: undefined }
+            : m;
+        })
+      );
+    }
+
+    const idsToDelete = [...selectedMsgIds];
+    setSelectMode(false);
+    setSelectedMsgIds([]);
+
+    try {
+      const res = await fetch("/api/chat/messages/bulk-delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messageIds: idsToDelete, mode }),
+      });
+      if (!res.ok) throw new Error();
+    } catch {
+      setMessages(prevMsgs);
+    }
+  };
+
   const handleTogglePin = async (msgId: string) => {
     setOpenMenuMsgId(null);
     try {
@@ -706,6 +773,48 @@ export function ChatWorkspace({ currentUser, initialConversationId }: ChatWorksp
 
   const isAdminOrManager = currentUser.role === "admin" || currentUser.role === "manager";
   const canSendRequest = currentUser.role === "employee" || currentUser.role === "manager";
+
+  const chatImages = useMemo(
+    () => messages.filter((m) => !m.deletedForEveryone && m.media?.kind === "image" && m.media?.url),
+    [messages]
+  );
+  const chatFilesAndVoice = useMemo(
+    () =>
+      messages.filter(
+        (m) =>
+          !m.deletedForEveryone &&
+          (m.media?.kind === "pdf" || m.media?.kind === "file" || m.media?.kind === "voice")
+      ),
+    [messages]
+  );
+  const chatSaved = useMemo(
+    () =>
+      messages.filter(
+        (m) =>
+          !m.deletedForEveryone &&
+          (m.bookmarkedBy || []).some((b: any) => getId(b) === uid)
+      ),
+    [messages, uid]
+  );
+
+  const canBulkDeleteEveryone = useMemo(() => {
+    if (selectedMsgIds.length === 0) return false;
+    if (currentUser.role === "admin") return true;
+    return selectedMsgIds.some((id) => {
+      const m = messages.find((msg) => msg._id === id);
+      return m && getId(m.senderId) === uid;
+    });
+  }, [selectedMsgIds, messages, uid, currentUser.role]);
+
+  const formatDateDivider = (iso: string) => {
+    const d = new Date(iso);
+    const today = new Date();
+    const yesterday = new Date();
+    yesterday.setDate(today.getDate() - 1);
+    if (d.toDateString() === today.toDateString()) return "Today";
+    if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+    return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  };
 
   return (
     <div className="h-[calc(100vh-145px)] min-h-[560px] bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden flex">
@@ -897,29 +1006,111 @@ export function ChatWorkspace({ currentUser, initialConversationId }: ChatWorksp
                 savedMessages.map((m) => (
                   <div
                     key={m._id}
-                    className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-1.5"
+                    className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-2.5 hover:border-indigo-200 transition-colors"
                   >
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-slate-900">
-                        {m.senderId?.name || "User"}{" "}
-                        <span className="text-slate-400 font-normal">
-                          in {m.conversationId?.name || "Direct Chat"}
-                        </span>
-                      </span>
-                      <span className="text-[10px] font-mono text-slate-400">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="w-7 h-7 rounded-xl overflow-hidden bg-slate-100 ring-1 ring-slate-200 shrink-0">
+                          <Image
+                            src={getUserAvatar(m.senderId || { name: "User" })}
+                            alt={m.senderId?.name || "User"}
+                            width={28}
+                            height={28}
+                            className="w-full h-full object-cover"
+                            unoptimized
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <span className="font-bold text-slate-900">
+                            {m.senderId?.name || "User"}
+                          </span>{" "}
+                          <span className="text-slate-400 font-normal">
+                            in {m.conversationId?.name || "Direct Chat"}
+                          </span>
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-mono text-slate-400 shrink-0">
                         {new Date(m.createdAt).toLocaleString()}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-700">{m.text || m.media?.name || m.requestMeta?.title}</p>
-                    <button
-                      onClick={() => {
-                        setViewSavedOnly(false);
-                        setActiveConvId(getId(m.conversationId));
-                      }}
-                      className="text-[11px] font-bold text-indigo-600 hover:underline"
-                    >
-                      Open Conversation →
-                    </button>
+
+                    {m.media?.kind === "image" && m.media?.url && (
+                      <img
+                        src={m.media.url}
+                        alt={m.media.name || "Saved image"}
+                        onClick={() => setLightboxImage(m.media.url)}
+                        className="max-h-56 rounded-xl object-cover cursor-pointer border border-slate-200"
+                      />
+                    )}
+
+                    {(m.media?.kind === "pdf" || m.media?.kind === "file") && m.media?.url && (
+                      <a
+                        href={m.media.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-2.5 p-2.5 rounded-xl border bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100"
+                      >
+                        <FileText className="w-5 h-5 text-indigo-600 shrink-0" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold truncate">{m.media.name}</p>
+                          <p className="text-[10px] text-slate-500">{formatBytes(m.media.sizeBytes)}</p>
+                        </div>
+                        <Download className="w-4 h-4 text-slate-500 shrink-0" />
+                      </a>
+                    )}
+
+                    {m.media?.kind === "voice" && m.media?.url && (
+                      <audio controls src={m.media.url} className="w-full max-w-sm h-9" />
+                    )}
+
+                    {m.type === "task_card" && m.taskRef && (
+                      <div className="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200 text-xs">
+                        <span className="font-mono text-[10px] font-bold text-indigo-600">
+                          {m.taskRef.taskCode || "TASK"} • {m.taskRef.status}
+                        </span>
+                        <p className="font-bold text-slate-900 mt-0.5">{m.taskRef.title}</p>
+                      </div>
+                    )}
+
+                    {m.type === "request" && m.requestMeta && (
+                      <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 text-xs">
+                        <span className="text-[10px] font-black uppercase text-amber-800">
+                          Request ({m.requestMeta.status})
+                        </span>
+                        <p className="font-bold text-slate-900 mt-0.5">{m.requestMeta.title}</p>
+                        {m.requestMeta.description && (
+                          <p className="text-[11px] text-slate-600 mt-0.5">{m.requestMeta.description}</p>
+                        )}
+                      </div>
+                    )}
+
+                    {m.text && (
+                      <p className="text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">
+                        {m.text}
+                      </p>
+                    )}
+
+                    <div className="flex items-center justify-between pt-1 border-t border-slate-100">
+                      <button
+                        onClick={() => {
+                          setViewSavedOnly(false);
+                          setActiveConvId(getId(m.conversationId));
+                        }}
+                        className="text-[11px] font-bold text-indigo-600 hover:underline flex items-center gap-1"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        <span>Open Conversation</span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          handleToggleBookmark(m._id);
+                          setSavedMessages((prev) => prev.filter((item) => item._id !== m._id));
+                        }}
+                        className="text-[11px] font-bold text-amber-600 hover:text-amber-700"
+                      >
+                        Remove Bookmark
+                      </button>
+                    </div>
                   </div>
                 ))
               )}
@@ -990,6 +1181,31 @@ export function ChatWorkspace({ currentUser, initialConversationId }: ChatWorksp
                   <Search className="w-4 h-4" />
                 </button>
                 <button
+                  onClick={() => {
+                    setSelectMode(!selectMode);
+                    setSelectedMsgIds([]);
+                  }}
+                  className={`p-2 rounded-xl border text-xs transition-colors ${
+                    selectMode
+                      ? "bg-indigo-600 text-white border-indigo-600"
+                      : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                  }`}
+                  title="Select messages to delete"
+                >
+                  <CheckSquare className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => setInfoDrawerTab(infoDrawerTab ? null : "media")}
+                  className={`p-2 rounded-xl border text-xs transition-colors ${
+                    infoDrawerTab
+                      ? "bg-indigo-50 text-indigo-600 border-indigo-200"
+                      : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                  }`}
+                  title="Media, Files & Saved Messages"
+                >
+                  <FolderOpen className="w-4 h-4" />
+                </button>
+                <button
                   onClick={handleToggleMute}
                   className={`p-2 rounded-xl border text-xs transition-colors ${
                     getMyState(activeConv).isMuted
@@ -1031,9 +1247,62 @@ export function ChatWorkspace({ currentUser, initialConversationId }: ChatWorksp
               </div>
             )}
 
-            {/* Message Feed */}
+            {/* Selection Action Bar */}
+            {selectMode && (
+              <div className="px-5 py-2.5 bg-indigo-950 text-white flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm z-20">
+                <div className="flex items-center gap-3">
+                  <span className="font-black">
+                    {selectedMsgIds.length} selected
+                  </span>
+                  <button
+                    onClick={() =>
+                      setSelectedMsgIds(
+                        selectedMsgIds.length === messages.length
+                          ? []
+                          : messages.map((m) => m._id)
+                      )
+                    }
+                    className="text-[11px] font-bold text-indigo-200 hover:text-white underline"
+                  >
+                    {selectedMsgIds.length === messages.length ? "Unselect All" : "Select All"}
+                  </button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    disabled={selectedMsgIds.length === 0}
+                    onClick={() => handleBulkDelete("me")}
+                    className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 font-bold disabled:opacity-40 flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete for Me</span>
+                  </button>
+                  {canBulkDeleteEveryone && (
+                    <button
+                      disabled={selectedMsgIds.length === 0}
+                      onClick={() => handleBulkDelete("everyone")}
+                      className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 font-bold disabled:opacity-40 flex items-center gap-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete for Everyone</span>
+                    </button>
+                  )}
+                  <button
+                    onClick={() => {
+                      setSelectMode(false);
+                      setSelectedMsgIds([]);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 font-bold"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Message Feed + Optional Media/Saved Drawer */}
+            <div className="flex-1 flex min-h-0 overflow-hidden">
             <div
-              className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3"
+              className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3 bg-gradient-to-b from-slate-50/80 via-white to-indigo-50/20"
               onClick={() => setOpenMenuMsgId(null)}
             >
               {loadingMsgs ? (
@@ -1049,7 +1318,7 @@ export function ChatWorkspace({ currentUser, initialConversationId }: ChatWorksp
                   No messages yet. Say hello!
                 </div>
               ) : (
-                messages.map((m) => {
+                messages.map((m, idx) => {
                   const senderIdStr = getId(m.senderId);
                   const isMine = senderIdStr === uid;
                   const senderName = m.senderId?.name || "User";
@@ -1058,27 +1327,73 @@ export function ChatWorkspace({ currentUser, initialConversationId }: ChatWorksp
                   const isPinned = (activeConv.pinnedMessageIds || []).some(
                     (p: any) => getId(p) === m._id
                   );
+                  const isSelectedMsg = selectedMsgIds.includes(m._id);
+                  const prevMsg = idx > 0 ? messages[idx - 1] : null;
+                  const showDateDivider =
+                    !prevMsg ||
+                    new Date(prevMsg.createdAt).toDateString() !==
+                      new Date(m.createdAt).toDateString();
 
                   return (
+                    <React.Fragment key={m._id}>
+                      {showDateDivider && (
+                        <div className="flex justify-center my-2">
+                          <span className="px-3 py-1 rounded-full bg-slate-200/70 text-slate-600 text-[10px] font-bold tracking-wide shadow-2xs">
+                            {formatDateDivider(m.createdAt)}
+                          </span>
+                        </div>
+                      )}
                     <div
-                      key={m._id}
-                      className={`flex flex-col ${isMine ? "items-end" : "items-start"} group relative`}
+                      onClick={() => {
+                        if (selectMode) toggleSelectMsg(m._id);
+                      }}
+                      className={`flex flex-col ${isMine ? "items-end" : "items-start"} group relative rounded-2xl transition-colors ${
+                        selectMode ? "cursor-pointer px-2 py-1" : ""
+                      } ${isSelectedMsg ? "bg-indigo-100/70 ring-1 ring-indigo-300" : ""}`}
                     >
                       {!isMine && activeConv.type === "group" && (
-                        <span className="text-[10px] font-bold text-slate-500 ml-2 mb-0.5">
+                        <span className="text-[10px] font-bold text-slate-500 ml-9 mb-0.5">
                           {senderName}
                         </span>
                       )}
 
-                      <div className={`flex items-start gap-1.5 max-w-[85%] sm:max-w-[70%] ${isMine ? "flex-row-reverse" : ""}`}>
+                      <div className={`flex items-start gap-2 max-w-[88%] sm:max-w-[72%] ${isMine ? "flex-row-reverse" : ""}`}>
+                        {selectMode && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleSelectMsg(m._id);
+                            }}
+                            className={`mt-2 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                              isSelectedMsg
+                                ? "bg-indigo-600 border-indigo-600 text-white"
+                                : "bg-white border-slate-300 text-transparent"
+                            }`}
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {!isMine && activeConv.type === "group" && (
+                          <div className="w-7 h-7 rounded-xl overflow-hidden bg-slate-200 shrink-0 mt-0.5 ring-1 ring-slate-200">
+                            <Image
+                              src={getUserAvatar(m.senderId || { name: senderName })}
+                              alt={senderName}
+                              width={28}
+                              height={28}
+                              className="w-full h-full object-cover"
+                              unoptimized
+                            />
+                          </div>
+                        )}
                         {/* Bubble */}
                         <div
-                          className={`rounded-2xl px-4 py-2.5 shadow-2xs text-xs space-y-2 relative ${
+                          className={`rounded-2xl px-4 py-2.5 shadow-sm text-xs space-y-2 relative ${
                             m.deletedForEveryone
                               ? "bg-slate-100 text-slate-400 italic border border-slate-200"
                               : isMine
-                              ? "bg-indigo-600 text-white"
-                              : "bg-white text-slate-800 border border-slate-200/90"
+                              ? "bg-gradient-to-br from-indigo-600 to-indigo-700 text-white rounded-tr-sm"
+                              : "bg-white text-slate-800 border border-slate-200/90 rounded-tl-sm"
                           }`}
                         >
                           {!m.isDispatched && m.scheduledFor && (
@@ -1344,6 +1659,17 @@ export function ChatWorkspace({ currentUser, initialConversationId }: ChatWorksp
                                   <span>{isBookmarked ? "Remove Bookmark" : "Save Message"}</span>
                                 </button>
                                 <button
+                                  onClick={() => {
+                                    setSelectMode(true);
+                                    setSelectedMsgIds([m._id]);
+                                    setOpenMenuMsgId(null);
+                                  }}
+                                  className="w-full px-3.5 py-2 hover:bg-slate-50 flex items-center gap-2 text-left"
+                                >
+                                  <CheckSquare className="w-3.5 h-3.5 text-indigo-600" />
+                                  <span>Select Multiple</span>
+                                </button>
+                                <button
                                   onClick={() => handleDelete(m._id, "me")}
                                   className="w-full px-3.5 py-2 hover:bg-rose-50 text-rose-600 flex items-center gap-2 text-left"
                                 >
@@ -1365,10 +1691,177 @@ export function ChatWorkspace({ currentUser, initialConversationId }: ChatWorksp
                         )}
                       </div>
                     </div>
+                    </React.Fragment>
                   );
                 })
               )}
               <div ref={messagesEndRef} />
+            </div>
+
+            {/* Right Slide-Over Media, Docs & Saved Drawer */}
+            {infoDrawerTab && (
+              <div className="w-72 sm:w-80 border-l border-slate-200 bg-white flex flex-col shrink-0">
+                <div className="p-3.5 border-b border-slate-200 flex items-center justify-between">
+                  <span className="text-xs font-black text-slate-900">Chat Vault</span>
+                  <button
+                    onClick={() => setInfoDrawerTab(null)}
+                    className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1 p-2 bg-slate-50 border-b border-slate-200 text-[11px] font-bold">
+                  <button
+                    onClick={() => setInfoDrawerTab("media")}
+                    className={`py-1.5 rounded-lg transition-colors ${
+                      infoDrawerTab === "media"
+                        ? "bg-white text-indigo-600 shadow-2xs"
+                        : "text-slate-500 hover:text-slate-800"
+                    }`}
+                  >
+                    Photos ({chatImages.length})
+                  </button>
+                  <button
+                    onClick={() => setInfoDrawerTab("files")}
+                    className={`py-1.5 rounded-lg transition-colors ${
+                      infoDrawerTab === "files"
+                        ? "bg-white text-indigo-600 shadow-2xs"
+                        : "text-slate-500 hover:text-slate-800"
+                    }`}
+                  >
+                    Files ({chatFilesAndVoice.length})
+                  </button>
+                  <button
+                    onClick={() => setInfoDrawerTab("saved")}
+                    className={`py-1.5 rounded-lg transition-colors ${
+                      infoDrawerTab === "saved"
+                        ? "bg-white text-amber-600 shadow-2xs"
+                        : "text-slate-500 hover:text-slate-800"
+                    }`}
+                  >
+                    Saved ({chatSaved.length})
+                  </button>
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-3 space-y-3">
+                  {infoDrawerTab === "media" &&
+                    (chatImages.length === 0 ? (
+                      <div className="text-center py-12 text-xs text-slate-400 space-y-2">
+                        <ImageIcon className="w-7 h-7 mx-auto opacity-40" />
+                        <p>No photos shared in this chat yet.</p>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2">
+                        {chatImages.map((m) => (
+                          <div
+                            key={m._id}
+                            onClick={() => setLightboxImage(m.media.url)}
+                            className="aspect-square rounded-xl overflow-hidden border border-slate-200 cursor-pointer hover:opacity-90 relative group"
+                          >
+                            <img
+                              src={m.media.url}
+                              alt={m.media.name || "Photo"}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+
+                  {infoDrawerTab === "files" &&
+                    (chatFilesAndVoice.length === 0 ? (
+                      <div className="text-center py-12 text-xs text-slate-400 space-y-2">
+                        <FileText className="w-7 h-7 mx-auto opacity-40" />
+                        <p>No documents or voice notes yet.</p>
+                      </div>
+                    ) : (
+                      chatFilesAndVoice.map((m) =>
+                        m.media.kind === "voice" ? (
+                          <div
+                            key={m._id}
+                            className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between text-[10px] text-slate-500">
+                              <span className="font-bold text-slate-700">
+                                {m.senderId?.name || "Voice Note"}
+                              </span>
+                              <span>{formatTime(m.createdAt)}</span>
+                            </div>
+                            <audio controls src={m.media.url} className="w-full h-8" />
+                          </div>
+                        ) : (
+                          <a
+                            key={m._id}
+                            href={m.media.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200 hover:bg-slate-100 text-xs"
+                          >
+                            <FileText className="w-5 h-5 text-indigo-600 shrink-0" />
+                            <div className="min-w-0 flex-1">
+                              <p className="font-bold text-slate-800 truncate">{m.media.name}</p>
+                              <p className="text-[10px] text-slate-500">
+                                {formatBytes(m.media.sizeBytes)} • {formatTime(m.createdAt)}
+                              </p>
+                            </div>
+                            <Download className="w-4 h-4 text-slate-400 shrink-0" />
+                          </a>
+                        )
+                      )
+                    ))}
+
+                  {infoDrawerTab === "saved" &&
+                    (chatSaved.length === 0 ? (
+                      <div className="text-center py-12 text-xs text-slate-400 space-y-2">
+                        <Bookmark className="w-7 h-7 mx-auto opacity-40" />
+                        <p>No saved messages in this chat.</p>
+                      </div>
+                    ) : (
+                      chatSaved.map((m) => (
+                        <div
+                          key={m._id}
+                          className="p-3 rounded-xl bg-amber-50/50 border border-amber-200/80 space-y-2 text-xs"
+                        >
+                          <div className="flex items-center justify-between text-[10px] text-slate-500">
+                            <span className="font-bold text-slate-800">{m.senderId?.name || "User"}</span>
+                            <span>{formatTime(m.createdAt)}</span>
+                          </div>
+                          {m.media?.kind === "image" && (
+                            <img
+                              src={m.media.url}
+                              alt={m.media.name || "Saved"}
+                              onClick={() => setLightboxImage(m.media.url)}
+                              className="w-full max-h-36 object-cover rounded-lg cursor-pointer"
+                            />
+                          )}
+                          {(m.media?.kind === "pdf" || m.media?.kind === "file") && (
+                            <a
+                              href={m.media.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex items-center gap-2 p-2 rounded-lg bg-white border border-slate-200 font-bold text-indigo-600 truncate"
+                            >
+                              <FileText className="w-4 h-4 shrink-0" />
+                              <span className="truncate">{m.media.name}</span>
+                            </a>
+                          )}
+                          {m.media?.kind === "voice" && (
+                            <audio controls src={m.media.url} className="w-full h-8" />
+                          )}
+                          {m.text && <p className="text-slate-700 whitespace-pre-wrap">{m.text}</p>}
+                          <button
+                            onClick={() => handleToggleBookmark(m._id)}
+                            className="text-[10px] font-bold text-amber-700 hover:underline"
+                          >
+                            Remove Bookmark
+                          </button>
+                        </div>
+                      ))
+                    ))}
+                </div>
+              </div>
+            )}
             </div>
 
             {/* Composer Error / Upload / Schedule / Request Drawers */}

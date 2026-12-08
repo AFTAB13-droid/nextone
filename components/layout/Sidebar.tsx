@@ -26,6 +26,7 @@ import {
   PanelLeftOpen,
   Megaphone,
   GitBranch,
+  MessageSquare,
 } from "lucide-react";
 import { UserRole, AuthSession } from "@/lib/types";
 import { getUserAvatar } from "@/lib/avatarHelper";
@@ -131,6 +132,32 @@ export function Sidebar({ role, user }: SidebarProps) {
     return () => window.removeEventListener("toggle-sidebar", handleGlobalToggle);
   }, []);
 
+  // Live unread chat count badge
+  const [chatUnread, setChatUnread] = useState(0);
+  useEffect(() => {
+    let active = true;
+    const fetchUnread = async () => {
+      try {
+        const res = await fetch("/api/chat/conversations?unreadOnly=true");
+        if (!res.ok) return;
+        const d = await res.json();
+        if (active && typeof d.totalUnread === "number") {
+          setChatUnread(d.totalUnread);
+        }
+      } catch {}
+    };
+    fetchUnread();
+    const onUpdate = () => fetchUnread();
+    window.addEventListener("chat-unread-updated", onUpdate);
+    const interval = setInterval(fetchUnread, 30000);
+    return () => {
+      active = false;
+      window.removeEventListener("chat-unread-updated", onUpdate);
+      clearInterval(interval);
+    };
+  }, []);
+  const chatBadge = chatUnread > 0 ? (chatUnread > 99 ? "99+" : String(chatUnread)) : undefined;
+
   // Structured navigation groupings with Interaction Hub included
   const adminGroups: NavGroup[] = [
     {
@@ -151,6 +178,7 @@ export function Sidebar({ role, user }: SidebarProps) {
     {
       groupTitle: "Workflow Desk",
       items: [
+        { href: "/admin/chat", label: "Team Chat", icon: MessageSquare, badge: chatBadge },
         { href: "/admin/interactions", label: "Interaction Hub", icon: Megaphone, badge: "Broadcast" },
         { href: "/admin/queries", label: "Query Resolution", icon: HelpCircle },
         { href: "/admin/productivity", label: "Notes & To-dos", icon: FileText },
@@ -182,6 +210,7 @@ export function Sidebar({ role, user }: SidebarProps) {
     {
       groupTitle: "Workflow Desk",
       items: [
+        { href: "/manager/chat", label: "Team Chat", icon: MessageSquare, badge: chatBadge },
         { href: "/manager/interactions", label: "Team Interactions", icon: Megaphone, badge: "Desk" },
         { href: "/manager/queries", label: "Team Queries", icon: HelpCircle },
         { href: "/manager/productivity", label: "Notes & To-dos", icon: FileText },
@@ -207,6 +236,7 @@ export function Sidebar({ role, user }: SidebarProps) {
     {
       groupTitle: "Workflow Desk",
       items: [
+        { href: "/employee/chat", label: "Team Chat", icon: MessageSquare, badge: chatBadge },
         { href: "/employee/interactions", label: "Inbox & Broadcasts", icon: Megaphone, badge: "Inbox" },
         { href: "/employee/queries", label: "Ask Manager (Queries)", icon: HelpCircle },
         { href: "/employee/productivity", label: "Notes & To-dos", icon: FileText },

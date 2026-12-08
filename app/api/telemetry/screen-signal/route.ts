@@ -12,7 +12,7 @@ export async function POST(req: Request) {
     const { action } = body;
 
     if (action === "request") {
-      if (actor.role !== "admin" && actor.role !== "manager") {
+      if (actor.role !== "admin") {
         return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
       }
       const { sessionId, targetUserId, offer, screenIndex } = body;

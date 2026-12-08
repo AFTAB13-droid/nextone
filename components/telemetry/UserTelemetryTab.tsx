@@ -52,8 +52,6 @@ export function UserTelemetryTab({ user }: UserTelemetryTabProps) {
   // FCM Push Testing State
   const [userData, setUserData] = useState<any>(user);
   const [testingPush, setTestingPush] = useState(false);
-  const [pushResult, setPushResult] = useState<{ type: "success" | "error"; text: string } | null>(null);
-
   const getLocalDateString = () => {
     const d = new Date();
     const year = d.getFullYear();
@@ -87,28 +85,6 @@ export function UserTelemetryTab({ user }: UserTelemetryTabProps) {
       setLoading(false);
     }
   }, [user._id, range, customStart, customEnd]);
-
-  const handleTestPush = async () => {
-    setTestingPush(true);
-    setPushResult(null);
-    try {
-      const res = await fetch("/api/notifications/test-push", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ targetUserId: user._id }),
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        setPushResult({ type: "success", text: data.message });
-      } else {
-        setPushResult({ type: "error", text: data.error || "Failed to dispatch test push" });
-      }
-    } catch {
-      setPushResult({ type: "error", text: "Network error sending test push" });
-    } finally {
-      setTestingPush(false);
-    }
-  };
 
   useEffect(() => {
     fetchTelemetry();
@@ -353,31 +329,7 @@ export function UserTelemetryTab({ user }: UserTelemetryTabProps) {
             </p>
           </div>
         </div>
-
-        <button
-          onClick={handleTestPush}
-          disabled={testingPush}
-          className="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-indigo-600 via-indigo-500 to-cyan-500 hover:from-indigo-500 hover:to-cyan-400 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-md shadow-indigo-600/30 transition-all shrink-0 disabled:opacity-50 active:scale-95"
-        >
-          <Zap className={`w-3.5 h-3.5 ${testingPush ? "animate-spin" : ""}`} />
-          <span>{testingPush ? "Dispatching..." : "Send Test Push to Device"}</span>
-        </button>
       </div>
-
-      {pushResult && (
-        <div className={`p-4 rounded-2xl text-xs font-bold flex items-start gap-2.5 shadow-sm ${
-          pushResult.type === "success"
-            ? "bg-emerald-500/10 text-emerald-300 border border-emerald-500/30"
-            : "bg-rose-500/10 text-rose-300 border border-rose-500/30"
-        }`}>
-          {pushResult.type === "success" ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-          ) : (
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-          )}
-          <span>{pushResult.text}</span>
-        </div>
-      )}
 
       {/* 2. Controls & Date Range Filter Bar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 p-4 rounded-3xl bg-white border border-slate-200/80 shadow-xs">

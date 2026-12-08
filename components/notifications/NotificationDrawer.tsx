@@ -253,32 +253,6 @@ export function NotificationDrawer({
     }
   };
 
-  const [testingSelfPush, setTestingSelfPush] = useState(false);
-  const [selfPushFeedback, setSelfPushFeedback] = useState<string>("");
-
-  const handleTestSelfPush = async () => {
-    setTestingSelfPush(true);
-    setSelfPushFeedback("");
-    try {
-      const res = await fetch("/api/notifications/test-push", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        setSelfPushFeedback("✓ Test push dispatched! In-app banner & desktop alert triggered.");
-        fetchNotifications(false, false);
-      } else {
-        setSelfPushFeedback(data.error || "Failed to dispatch test push.");
-      }
-    } catch {
-      setSelfPushFeedback("Network error testing push.");
-    } finally {
-      setTestingSelfPush(false);
-    }
-  };
-
   // Optimistic Mark All Read (0ms UI latency)
   const markAllRead = async () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
@@ -543,27 +517,9 @@ export function NotificationDrawer({
               </div>
             </div>
           ) : (
-            <div className="mx-6 mt-4 p-3 rounded-2xl bg-emerald-50/90 border border-emerald-200/80 flex items-center justify-between gap-3 shadow-2xs">
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                <span className="text-xs font-bold text-emerald-900">Desktop Web Push Active</span>
-              </div>
-              <button
-                onClick={handleTestSelfPush}
-                disabled={testingSelfPush}
-                className="px-3 py-1.5 rounded-xl bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-200 text-slate-800 hover:text-indigo-600 text-[11px] font-bold flex items-center gap-1.5 shadow-2xs transition-all disabled:opacity-50"
-                title="Send an instant test push to verify notifications"
-              >
-                <Zap className={`w-3.5 h-3.5 text-indigo-600 ${testingSelfPush ? "animate-spin" : ""}`} />
-                <span>{testingSelfPush ? "Dispatching..." : "Test Push"}</span>
-              </button>
-            </div>
-          )}
-
-          {selfPushFeedback && (
-            <div className="mx-6 mt-2 p-2.5 rounded-xl bg-indigo-50 border border-indigo-200/80 text-[11px] font-semibold text-indigo-800 flex items-center gap-2 shadow-2xs">
-              <Sparkles className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-              <span>{selfPushFeedback}</span>
+            <div className="mx-6 mt-4 p-3 rounded-2xl bg-emerald-50/90 border border-emerald-200/80 flex items-center gap-2 shadow-2xs">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+              <span className="text-xs font-bold text-emerald-900">Desktop Web Push Active</span>
             </div>
           )}
 

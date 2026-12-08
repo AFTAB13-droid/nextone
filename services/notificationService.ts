@@ -1,6 +1,7 @@
 import connectDB from "@/lib/mongodb";
 import Notification from "@/models/Notification";
 import FcmService from "@/services/fcmService";
+import { publishToUsers } from "@/lib/ably";
 import { INotification } from "@/lib/types";
 
 export class NotificationService {
@@ -34,6 +35,15 @@ export class NotificationService {
     }).catch((err) => {
       console.error("[NotificationService] Desktop push delivery error:", err);
     });
+
+    // Instant in-app delivery via Ably (non-blocking)
+    publishToUsers([recipientId], "notification-new", {
+      _id: notif._id?.toString(),
+      title,
+      message,
+      link,
+      type,
+    }).catch(() => {});
 
     return notif.toObject() as INotification;
   }
@@ -73,6 +83,14 @@ export class NotificationService {
     }).catch((err) => {
       console.error("[NotificationService] Batch desktop push error:", err);
     });
+
+    // Instant in-app delivery via Ably (non-blocking)
+    publishToUsers(uniqueRecipients, "notification-new", {
+      title,
+      message,
+      link,
+      type,
+    }).catch(() => {});
   }
 
   static async getUserNotifications(userId: string, limit: number = 100): Promise<INotification[]> {

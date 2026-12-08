@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import Ably from "ably";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { LogOut, User as UserIcon, Bell, Sparkles, Shield, ChevronRight, PanelLeft } from "lucide-react";
@@ -76,13 +77,35 @@ export function Header({ user, title, subtitle }: HeaderProps) {
     window.addEventListener("focus", fetchUnread);
     document.addEventListener("visibilitychange", handleVisibility);
 
+    // Instant Ably real-time notification listener (<200ms)
+    let ablyClient: Ably.Realtime | null = null;
+    if (currentUser?.userId) {
+      try {
+        ablyClient = new Ably.Realtime({
+          authUrl: "/api/chat/ably-token",
+          autoConnect: true,
+        });
+        const ch = ablyClient.channels.get(`user:${currentUser.userId}`);
+        ch.subscribe("notification-new", () => {
+          fetchUnread();
+          window.dispatchEvent(new Event("notifications-updated"));
+        });
+        ch.subscribe("inbox-update", () => {
+          window.dispatchEvent(new Event("chat-unread-updated"));
+        });
+      } catch {}
+    }
+
     return () => {
       clearInterval(pollTimer);
       window.removeEventListener("notifications-updated", fetchUnread);
       window.removeEventListener("focus", fetchUnread);
       document.removeEventListener("visibilitychange", handleVisibility);
+      try {
+        ablyClient?.close();
+      } catch {}
     };
-  }, []);
+  }, [currentUser?.userId]);
 
   const handleLogout = async () => {
     try {

@@ -10,7 +10,7 @@ export async function GET(
     const actor = await requireAuth();
     const { userId } = params;
 
-    if (actor.role !== "admin" && actor.role !== "manager" && actor.userId !== userId) {
+    if (actor.role !== "admin" && actor.userId !== userId) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
 

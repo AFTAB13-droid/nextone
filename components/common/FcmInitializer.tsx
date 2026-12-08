@@ -84,6 +84,9 @@ export default function FcmInitializer() {
           const link = payload.data?.click_action || payload.data?.link || "/";
           const icon = payload.data?.icon || "/icon-192.png";
 
+          window.dispatchEvent(new Event("notifications-updated"));
+          window.dispatchEvent(new Event("chat-unread-updated"));
+
           // Trigger native Windows/Mac browser OS notification banner
           try {
             const notif = new Notification(title, {

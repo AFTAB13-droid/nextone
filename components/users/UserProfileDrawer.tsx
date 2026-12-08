@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { IUser, ITask, IQuery } from "@/lib/types";
+import { useRouter } from "next/navigation";
+import { IUser, ITask, IQuery, UserRole } from "@/lib/types";
 import { getUserAvatar } from "@/lib/avatarHelper";
+import { getCachedUser } from "@/lib/clientCache";
 import { RoleBadge } from "@/components/ui/Badge";
 import {
   X,
@@ -24,6 +26,7 @@ import {
   UserPlus,
   AlertTriangle,
   Loader2,
+  MessageSquare,
 } from "lucide-react";
 import Image from "next/image";
 import UserTelemetryTab from "@/components/telemetry/UserTelemetryTab";
@@ -35,6 +38,7 @@ interface UserProfileDrawerProps {
   onEditUser?: (user: IUser) => void;
   onToggleStatus?: (user: IUser) => void;
   onAssignTeam?: (manager: IUser) => void;
+  viewerRole?: UserRole;
 }
 
 export function UserProfileDrawer({
@@ -44,7 +48,12 @@ export function UserProfileDrawer({
   onEditUser,
   onToggleStatus,
   onAssignTeam,
+  viewerRole,
 }: UserProfileDrawerProps) {
+  const router = useRouter();
+  const effectiveViewerRole: UserRole = viewerRole || getCachedUser()?.role || "employee";
+  const isAdminViewer = effectiveViewerRole === "admin";
+
   const [detailedUser, setDetailedUser] = useState<IUser | null>(user);
   const [resolvedManager, setResolvedManager] = useState<IUser | null>(null);
   const [userTasks, setUserTasks] = useState<ITask[]>([]);
@@ -52,7 +61,34 @@ export function UserProfileDrawer({
   const [subordinates, setSubordinates] = useState<IUser[]>([]);
   const [loadingMetrics, setLoadingMetrics] = useState(false);
   const [loadingHierarchy, setLoadingHierarchy] = useState(false);
-  const [activeTab, setActiveTab] = useState<"telemetry" | "overview">("telemetry");
+  const [openingChat, setOpeningChat] = useState(false);
+  const [activeTab, setActiveTab] = useState<"telemetry" | "overview">(
+    isAdminViewer ? "telemetry" : "overview"
+  );
+
+  useEffect(() => {
+    setActiveTab(isAdminViewer ? "telemetry" : "overview");
+  }, [isAdminViewer, isOpen]);
+
+  const handleOpenChat = async (targetUserId: string) => {
+    setOpeningChat(true);
+    try {
+      const res = await fetch("/api/chat/conversations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "dm", participantIds: [targetUserId] }),
+      });
+      const data = await res.json();
+      if (res.ok && data.conversation?._id) {
+        onClose();
+        router.push(`/${effectiveViewerRole}/chat?c=${data.conversation._id}`);
+      }
+    } catch (err) {
+      console.error("Failed to open chat:", err);
+    } finally {
+      setOpeningChat(false);
+    }
+  };
 
   // Sync initial state when drawer opens or user prop changes
   useEffect(() => {
@@ -251,8 +287,17 @@ export function UserProfileDrawer({
               </div>
             </div>
 
-            {/* Quick Admin Actions */}
-            <div className="flex items-center gap-2 self-stretch sm:self-auto">
+            {/* Quick Actions */}
+            <div className="flex flex-wrap items-center gap-2 self-stretch sm:self-auto">
+              <button
+                onClick={() => handleOpenChat(currentUserData._id)}
+                disabled={openingChat}
+                className="px-4 py-2.5 rounded-2xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-lg shadow-indigo-950/30 disabled:opacity-50 btn-action"
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                <span>{openingChat ? "Opening..." : "Message"}</span>
+              </button>
+
               {onEditUser && (
                 <button
                   onClick={() => {
@@ -282,36 +327,38 @@ export function UserProfileDrawer({
             </div>
           </div>
 
-          {/* Navigation Tab Bar */}
+          {/* Navigation Tab Bar (Telemetry strictly restricted to Admin) */}
           <div className="flex items-center gap-2 mt-6 pt-4 border-t border-white/10">
-            <button
-              onClick={() => setActiveTab("telemetry")}
-              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
-                activeTab === "telemetry"
-                  ? "bg-white text-slate-900 shadow-lg shadow-black/20"
-                  : "bg-white/10 hover:bg-white/15 text-white"
-              }`}
-            >
-              <Clock className="w-3.5 h-3.5 text-indigo-500" />
-              <span>Workforce Intelligence & Hours</span>
-            </button>
+            {isAdminViewer && (
+              <button
+                onClick={() => setActiveTab("telemetry")}
+                className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
+                  activeTab === "telemetry"
+                    ? "bg-white text-slate-900 shadow-lg shadow-black/20"
+                    : "bg-white/10 hover:bg-white/15 text-white"
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5 text-indigo-500" />
+                <span>Workforce Intelligence & Hours</span>
+              </button>
+            )}
             <button
               onClick={() => setActiveTab("overview")}
               className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
-                activeTab === "overview"
+                activeTab === "overview" || !isAdminViewer
                   ? "bg-white text-slate-900 shadow-lg shadow-black/20"
                   : "bg-white/10 hover:bg-white/15 text-white"
               }`}
             >
               <Users className="w-3.5 h-3.5 text-indigo-500" />
-              <span>Organization & Hierarchy</span>
+              <span>{isAdminViewer ? "Organization & Hierarchy" : "Tasks & Profile Overview"}</span>
             </button>
           </div>
         </div>
 
         {/* Content Body */}
         <div className="p-6 sm:p-8 max-h-[calc(85vh-200px)] overflow-y-auto space-y-6">
-          {activeTab === "telemetry" ? (
+          {isAdminViewer && activeTab === "telemetry" ? (
             <UserTelemetryTab user={currentUserData} />
           ) : (
             <>
@@ -460,35 +507,69 @@ export function UserProfileDrawer({
             )}
           </div>
 
-          {/* User Activity & Assignment History */}
-          <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-3">
-            <h4 className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-2">
-              <Activity className="w-4 h-4 text-cyan-600" />
-              <span>User Activity & Assignment Audit Trail</span>
-            </h4>
+          {/* Current & Past Tasks */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="p-5 rounded-2xl bg-indigo-50/40 border border-indigo-200/70 space-y-3">
+              <h4 className="text-xs font-black uppercase tracking-wider text-indigo-900 flex items-center gap-2">
+                <Briefcase className="w-4 h-4 text-indigo-600" />
+                <span>Current Tasks ({pendingTasks})</span>
+              </h4>
+              {userTasks.filter((t) => t.status !== "completed").length === 0 ? (
+                <p className="text-xs text-slate-400 italic">No active tasks right now.</p>
+              ) : (
+                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                  {userTasks
+                    .filter((t) => t.status !== "completed")
+                    .map((t) => (
+                      <div
+                        key={t._id}
+                        className="p-3 rounded-xl bg-white border border-slate-200/90 shadow-2xs flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-bold text-slate-800 truncate">{t.title}</p>
+                          <p className="text-[10px] text-slate-400 font-mono">
+                            Due: {new Date(t.dueDate).toLocaleDateString("en-IN")}
+                          </p>
+                        </div>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 uppercase shrink-0">
+                          {t.status.replace("_", " ")}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
 
-            {userTasks.length === 0 ? (
-              <p className="text-xs text-slate-400 italic">No active task engagements recorded.</p>
-            ) : (
-              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                {userTasks.slice(0, 6).map((t) => (
-                  <div
-                    key={t._id}
-                    className="p-3 rounded-xl bg-white border border-slate-200/90 shadow-2xs flex items-center justify-between gap-3 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-bold text-slate-800 truncate">{t.title}</p>
-                      <p className="text-[10px] text-slate-400 font-mono">
-                        Due: {new Date(t.dueDate).toLocaleDateString("en-IN")}
-                      </p>
-                    </div>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 uppercase">
-                      {t.status.replace("_", " ")}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
+            <div className="p-5 rounded-2xl bg-emerald-50/40 border border-emerald-200/70 space-y-3">
+              <h4 className="text-xs font-black uppercase tracking-wider text-emerald-900 flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                <span>Past Completed Tasks ({completedTasks})</span>
+              </h4>
+              {userTasks.filter((t) => t.status === "completed").length === 0 ? (
+                <p className="text-xs text-slate-400 italic">No completed tasks recorded yet.</p>
+              ) : (
+                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                  {userTasks
+                    .filter((t) => t.status === "completed")
+                    .map((t) => (
+                      <div
+                        key={t._id}
+                        className="p-3 rounded-xl bg-white border border-slate-200/90 shadow-2xs flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-bold text-slate-800 truncate">{t.title}</p>
+                          <p className="text-[10px] text-slate-400 font-mono">
+                            Due: {new Date(t.dueDate).toLocaleDateString("en-IN")}
+                          </p>
+                        </div>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-700 uppercase shrink-0">
+                          completed
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
           </div>
         </>
       )}

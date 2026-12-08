@@ -573,6 +573,7 @@ export default function ManagerTeamPage() {
       <UserProfileDrawer
         user={selectedProfileUser}
         isOpen={isProfileDrawerOpen}
+        viewerRole="manager"
         onClose={() => {
           setIsProfileDrawerOpen(false);
           setSelectedProfileUser(null);

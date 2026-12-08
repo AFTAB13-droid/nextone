@@ -97,7 +97,7 @@ export async function GET(req: Request) {
     const userId = searchParams.get("userId") || actor.userId;
     const date = searchParams.get("date") || new Date().toISOString().slice(0, 10);
 
-    if (actor.role !== "admin" && actor.role !== "manager" && actor.userId !== userId) {
+    if (actor.role !== "admin" && actor.userId !== userId) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
 

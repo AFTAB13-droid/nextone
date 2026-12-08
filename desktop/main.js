@@ -14,7 +14,7 @@ const {
 const path = require("path");
 const { execFile } = require("child_process");
 
-const NEXTON_URL = process.env.NEXTON_URL || "https://nextone-rust.vercel.app";
+const NEXTON_URL = process.env.NEXTON_URL || "https://nexton-gules.vercel.app";
 const NEXTON_ORIGIN = new URL(NEXTON_URL).origin;
 
 // Ensure Windows taskbar & notifications group under Nexton's AppUserModelID instead of Electron's default
